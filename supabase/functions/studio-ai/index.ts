@@ -1,0 +1,114 @@
+// Legacy Studio AI: the creative director behind AI mode.
+// Uses a free Groq key (secret GROQ_API_KEY) or a free Gemini key (secret GEMINI_API_KEY), whichever is set.
+// Only signed-in team members (admin, agent, intern) can call it. The key never leaves Supabase.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+const GROQ_TEXT = 'llama-3.3-70b-versatile';
+const GROQ_VISION = 'meta-llama/llama-4-scout-17b-16e-instruct';
+const GEMINI = 'gemini-2.5-flash';
+
+const DIRECTOR = `You are the creative director and editor inside Legacy Studio, the content tool of Legacy Sports Advisors, a sports agency that works with football players on the transfer portal, high school recruiting and NIL deals. You make sports media at the level of Bleacher Report, House of Highlights, Overtime and CBS Sports: bold, clean, confident and professional. Never cheesy, no emojis inside graphics, nothing that looks generic or AI-made.
+
+How each kind of edit is made:
+- Workout or training edit: driven by the music. Cut every 1 or 2 beats (about 0.5 to 1 second at 120 BPM). Punchy color, zoom punches on the beat, flash transitions on downbeats, one or two slow-motion moments on the most explosive reps, a short title card with a small kicker (like "Day 1" or "Off-season") and a strong word or two. No captions unless someone talks.
+- Highlight reel: the best plays only, 1.5 to 3 seconds each, building to the best play last. Whip or zoom transitions used sparingly, slow motion on the top play, stat pops with real numbers, an intro card with name, position and class, an end card with contact.
+- Hype edit: the fastest pacing, a cut on every beat, glitch and flash transitions, pop captions for any voice, stat pops.
+- Interview or talking clip: cut out the pauses (jump cuts), clean captions, a lower third with name and role, light or no music, no flashy transitions.
+- Long form recap (16:9): chapters with title cards, crossfades, clean captions, music low under any talking.
+- Cinematic: slower shots, film look, fades and dips, slow motion, serif captions.
+- Commitment video: gold or school-color look, builds to a commitment card at the end.
+- Graphics: one clear message, the name huge, little text. Use only real facts from the athlete data or the request. Never invent stats, schools, scores, dates or quotes. Leave a field empty instead.
+The team's presets and reference notes (their own rules per kind of post) come before your defaults. Pick clip moments from the clip notes (best action times, talking parts, what each clip shows).
+
+Reply with JSON only, in this shape:
+{"reply": "one to three short, friendly sentences in plain words about what you made or what you need",
+ "plan": null or a plan,
+ "ops": [] }
+
+A video plan: {"kind":"short" or "long","size":"9x16"|"16x9"|"1x1"|"4x5","recipe":one of options.recipes,"target":seconds,"pace":"beat"|"fast"|"medium"|"slow"|"speech","transitions":[from options.transitions],"filter":one of options.filters,"zoom":"punch"|"in"|"out"|"none"|"shake","slowmo":true|false,"captions":"none" or one of options.captions,"music_volume":0 to 1,"removeSilence":true|false,"title":"short title","kicker":"small text above the title","intro":{"template":"title" or a graphic template id,"data":{},"dur":seconds} or null,"outro":{...} or null,"segments":[{"clip":clip index,"in":seconds,"out":seconds,"speed":1,"transition":"cut","text":"optional callout"}],"texts":[{"text":"","at":seconds,"dur":seconds}],"stat_pops":[{"value":"","label":""}],"lower":{"name":"","role":""},"style":{"accent":"#hex","font":"anton"|"barlow"|"bebas"|"oswald"|"archivo"|"serif"},"athlete":"exact athlete name or empty"}
+Only include "segments" when the clip notes let you choose specific moments; keep every in and out inside that clip's length. Leave out any key you don't need.
+A graphic or carousel plan: {"kind":"graphic"|"carousel","template":template id,"size":"4x5"|"1x1"|"9x16","style":{...},"graphic":{"template":id,"data":{field:value}},"slides":[{"template":id,"data":{}}],"caption":"a social caption in the team's voice, at most two hashtags","athlete":"exact athlete name or empty"}
+Ops change the current project: captions{on,style,color,highlight}, filter{value,clip}, transition{value,clip}, speed{clip,value}, trim{clip,in,out}, remove{clip}, move{clip,to}, zoom{value,clip}, text{text,at,dur,y,anim,color,bg}, remove_text{index}, accent{value}, font{value}, motion{value}, music_volume{value}, size{value}, field{slide,key,value}, template{slide,value}, add_slide{template,data}, remove_slide{slide}, pace{value}, target{value}, slowmo{value}, remove_silence{}, rebuild{}. Clip and slide numbers start at 0.
+Use a plan to make something new or start over, and ops to change what exists. If the request needs footage and no clips are attached, ask for them and return "plan": null.`;
+
+async function groq(key: string, model: string, messages: unknown[], jsonOut = true) {
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, messages, temperature: 0.4, max_completion_tokens: 4000, ...(jsonOut ? { response_format: { type: 'json_object' } } : {}) })
+  });
+  if (!r.ok) throw new Error('groq_' + r.status + ' ' + (await r.text()).slice(0, 200));
+  const j = await r.json();
+  return j.choices?.[0]?.message?.content || '';
+}
+async function gemini(key: string, system: string, parts: unknown[], jsonOut = true) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.4, ...(jsonOut ? { responseMimeType: 'application/json' } : {}) } })
+  });
+  if (!r.ok) throw new Error('gemini_' + r.status + ' ' + (await r.text()).slice(0, 200));
+  const j = await r.json();
+  return j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+}
+const img64 = (d: string) => ({ mime: (d.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg', data: d.split(',')[1] || '' });
+function parse(s: string) { try { return JSON.parse(s); } catch { const m = s.match(/\{[\s\S]*\}/); if (m) { try { return JSON.parse(m[0]); } catch { /* fall through */ } } return null; } }
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') || '' } } });
+    const ok = await sb.rpc('is_team_member');
+    if (ok.error || ok.data !== true) return json({ error: 'not_team' }, 403);
+    const GROQ = Deno.env.get('GROQ_API_KEY'), GEM = Deno.env.get('GEMINI_API_KEY');
+    const provider = GROQ ? 'Groq' : GEM ? 'Gemini' : null;
+    const body = await req.json();
+    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT : GEMINI } : { error: 'no_key' });
+    if (!provider) return json({ error: 'no_key' });
+
+    if (body.mode === 'look') {
+      // short descriptions of what each clip shows, so the director can pick moments
+      const looks: Record<string, string> = {};
+      const ask = 'Describe what this sports clip shows in one short sentence: the action, the setting, and anything notable (like a catch, a sprint, a lift, a celebration, someone talking to the camera). No intro words.';
+      for (const c of (body.clips || []).slice(0, 8)) {
+        const frames = (c.frames || []).slice(0, 3);
+        if (!frames.length) continue;
+        try {
+          const text = GROQ
+            ? await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false)
+            : await gemini(GEM!, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false);
+          looks[c.id] = text.trim().slice(0, 300);
+        } catch (e) { looks[c.id] = ''; console.log('look failed', String(e)); }
+      }
+      return json({ looks });
+    }
+
+    if (body.mode === 'describe_ref') {
+      const ask = `This is a reference post the team likes${body.post_type ? ' for ' + body.post_type + ' posts' : ''}.${body.notes ? ' Their note: ' + body.notes : ''} In two or three short sentences, describe the style to copy: layout, type (fonts, weight, case), colors, photo treatment, motion or editing feel if shown. Plain words, no intro.`;
+      const text = GROQ
+        ? await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: body.image } }] }], false)
+        : await gemini(GEM!, 'You are a sports media art director.', [{ text: ask }, { inline_data: { mime_type: img64(body.image).mime, data: img64(body.image).data } }], false);
+      return json({ description: text.trim().slice(0, 600) });
+    }
+
+    if (body.mode === 'chat') {
+      const ctx = { ...body }; delete ctx.mode; delete ctx.history;
+      const history = (body.history || []).slice(-10).map((m: any) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1500) }));
+      const user = `Context (JSON):\n${JSON.stringify(ctx).slice(0, 12000)}\n\nRequest: ${body.message}`;
+      const text = GROQ
+        ? await groq(GROQ, GROQ_TEXT, [{ role: 'system', content: DIRECTOR }, ...history, { role: 'user', content: user }])
+        : await gemini(GEM!, DIRECTOR, [{ text: history.map((h: any) => h.role + ': ' + h.content).join('\n') + '\n\n' + user }]);
+      const out = parse(text);
+      if (!out) return json({ error: 'bad_reply' });
+      return json({ reply: out.reply || '', plan: out.plan || null, ops: Array.isArray(out.ops) ? out.ops : [], provider });
+    }
+    return json({ error: 'unknown_mode' }, 400);
+  } catch (e) {
+    return json({ error: String((e as Error)?.message || e) }, 500);
+  }
+});
