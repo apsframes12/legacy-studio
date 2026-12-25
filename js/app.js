@@ -4,7 +4,7 @@ import { sb, state, DEMO, loadProfile, loadAthletes, loadPresets, savePreset, de
 import { $, $$, esc, toast, ago, KIND_LABEL, ICON, form, busy } from './ui.js';
 import { mountApps } from './legacy-apps.js';
 import { loadFonts, TPL, GRAPHIC_TEMPLATES, FONTS, ACCENTS, SIZE_LABEL } from './templates.js';
-import { blankDesign, designManual } from './design.js';
+import { blankDesign, designManual } from './design.js?v=3';
 import { blankVideo, FILTERS, CAPTION_STYLES } from './timeline.js';
 import { videoManual } from './video.js';
 import { aiView, aiStatus } from './aichat.js';

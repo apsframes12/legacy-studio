@@ -248,3 +248,7 @@ dialog.vaultdlg{width:min(860px,96vw)}
 .vhelp{font-size:13px;line-height:1.5;color:var(--ink);background:#0b0b0c;border:1px solid var(--line2);border-radius:10px;padding:12px 14px}
 .vhelp ol{margin:8px 0;padding-left:20px;color:var(--mute)}
 .vhelp li{margin:3px 0}
+
+/* graphics editor undo / redo */
+.stage .dtools{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}
+.stage .dtools .btn[disabled]{opacity:.35;cursor:default}

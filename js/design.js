@@ -31,6 +31,7 @@ export function designManual(el, E) {
     </div>
   </aside>
   <section class="stage">
+    <div class="dtools"><button class="btn sm ghost" data-undo title="Undo (Ctrl or Cmd + Z)" disabled>Undo</button><button class="btn sm ghost" data-redo title="Redo (Ctrl or Cmd + Shift + Z)" disabled>Redo</button></div>
     <div class="canvaswrap" data-wrap><canvas class="view" data-view></canvas></div>
     <div class="slides" data-slides></div>
   </section>
@@ -63,7 +64,45 @@ export function designManual(el, E) {
     }, 120);
   }
   const pickShared = d => Object.fromEntries(Object.entries(d).filter(([k]) => ['first', 'last', 'photo', 'school', 'position', 'size', 'klass', 'name', 'by'].includes(k)));
-  function changed() { E.dirty(); redraw(); thumbs(); }
+  function changed() { dirty(); redraw(); thumbs(); }
+
+  /* ---------- undo / redo: snapshots of the design (photos and other assets stay as they are) ---------- */
+  const snap = () => JSON.stringify({ size: D.size, style: D.style, slides: D.slides, caption: D.caption ?? '' });
+  const hist = { past: [], future: [], last: snap() };
+  let histT = 0, restoring = false;
+  function commit() { clearTimeout(histT); histT = 0; const now = snap(); if (now === hist.last) return; hist.past.push(hist.last); if (hist.past.length > 100) hist.past.shift(); hist.last = now; hist.future = []; syncUndo(); }
+  function dirty() { E.dirty(); if (!restoring) { clearTimeout(histT); histT = setTimeout(commit, 350); } }
+  function syncUndo() { const u = $('[data-undo]', el), r = $('[data-redo]', el); if (u) u.disabled = !hist.past.length; if (r) r.disabled = !hist.future.length; }
+  function restore(json) {
+    restoring = true;
+    const o = JSON.parse(json); D.size = o.size; D.style = o.style; D.slides = o.slides; D.caption = o.caption; hist.last = json;
+    cur = Math.min(cur, D.slides.length - 1); selLayer = null;
+    syncLeft(); E.dirty(); redraw(); thumbs(); renderRight(); syncUndo();
+    restoring = false;
+  }
+  function undo() { if (histT) commit(); if (!hist.past.length) return; hist.future.push(hist.last); restore(hist.past.pop()); toast('Undone'); }
+  function redo() { if (histT) commit(); if (!hist.future.length) return; hist.past.push(hist.last); restore(hist.future.pop()); toast('Redone'); }
+  function syncLeft() {
+    const q = x => $(x, el);
+    if (q('[data-size]')) q('[data-size]').value = D.size;
+    $$('.sw', el).forEach(x => x.classList.toggle('on', x.dataset.c === D.style.accent));
+    if (q('[data-cc]') && /^#[0-9a-f]{6}$/i.test(D.style.accent || '')) q('[data-cc]').value = D.style.accent;
+    if (q('[data-font]')) q('[data-font]').value = D.style.font;
+    if (q('[data-motion]')) q('[data-motion]').value = D.style.motion || 'full';
+    if (q('[data-grain]')) q('[data-grain]').checked = D.style.grain !== false;
+    if (q('[data-brand]')) q('[data-brand]').checked = D.style.brand !== false;
+    $$('[data-tpls] button', el).forEach(b => b.classList.toggle('on', b.dataset.t === D.slides[cur].template));
+  }
+  const keys = e => {
+    if (!el.isConnected) { window.removeEventListener('keydown', keys); return; }
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    if (e.target.closest?.('input,textarea,select,[contenteditable]')) return; // text boxes keep their own undo
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+  };
+  window.addEventListener('keydown', keys);
+  $('[data-undo]', el).onclick = undo; $('[data-redo]', el).onclick = redo;
 
   /* ---------- left panel ---------- */
   const tbox = $('[data-tpls]', el);
@@ -77,7 +116,7 @@ export function designManual(el, E) {
   $('[data-sw]', el).onclick = e => { const c = e.target.dataset.c; if (!c) return; D.style.accent = c; $$('.sw', el).forEach(s => s.classList.toggle('on', s.dataset.c === c)); changed(); };
   $('[data-cc]', el).oninput = e => { D.style.accent = e.target.value; $$('.sw', el).forEach(s => s.classList.remove('on')); changed(); };
   $('[data-font]', el).onchange = e => { D.style.font = e.target.value; changed(); };
-  $('[data-motion]', el).onchange = e => { D.style.motion = e.target.value; E.dirty(); };
+  $('[data-motion]', el).onchange = e => { D.style.motion = e.target.value; dirty(); };
   $('[data-grain]', el).onchange = e => { D.style.grain = e.target.checked; changed(); };
   $('[data-brand]', el).onchange = e => { D.style.brand = e.target.checked; changed(); };
 
@@ -121,8 +160,8 @@ export function designManual(el, E) {
     });
     $$('[data-pfx]', r).forEach(inp => inp.oninput = () => { s.data.photoFx = { ...(s.data.photoFx || {}), [inp.dataset.pfx]: +inp.value }; changed(); });
     const bw = $('[data-pbw]', r); if (bw) bw.onchange = () => { s.data.photoFx = { ...(s.data.photoFx || {}), bw: bw.checked }; changed(); };
-    $('[data-ath]', r).onchange = async e => { const a = state.athletes.find(x => x.id === e.target.value); E.setAthlete?.(a?.id || null); if (a) await fillAthlete(a); E.dirty(); renderRight(); redraw(); thumbs(); };
-    $('[data-caption]', r).oninput = e => { D.caption = e.target.value; E.dirty(); };
+    $('[data-ath]', r).onchange = async e => { const a = state.athletes.find(x => x.id === e.target.value); E.setAthlete?.(a?.id || null); if (a) await fillAthlete(a); dirty(); renderRight(); redraw(); thumbs(); };
+    $('[data-caption]', r).oninput = e => { D.caption = e.target.value; dirty(); };
     // layers
     $$('[data-addl]', r).forEach(b => b.onclick = async () => {
       const type = b.dataset.addl; let src = null;
@@ -202,7 +241,7 @@ export function designManual(el, E) {
   view.onkeydown = null;
 
   renderRight(); redraw(); thumbs();
-  return { refresh() { cur = Math.min(cur, D.slides.length - 1); renderRight(); redraw(); thumbs(); }, destroy() { cancelAnimationFrame(raf); } };
+  return { refresh() { cur = Math.min(cur, D.slides.length - 1); renderRight(); redraw(); thumbs(); }, destroy() { cancelAnimationFrame(raf); clearTimeout(histT); window.removeEventListener('keydown', keys); } };
 }
 
 function fieldHtml(f, d) {
