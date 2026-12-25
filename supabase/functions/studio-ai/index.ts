@@ -12,9 +12,12 @@ const cors = {
 };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const GROQ_TEXT = 'llama-3.3-70b-versatile';
-const GROQ_VISION = 'meta-llama/llama-4-scout-17b-16e-instruct';
-const GEMINI = 'gemini-2.5-flash';
+// Models, best first. If one is retired or out of free requests, the next one is tried.
+const GROQ_TEXT = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b'];
+const GROQ_VISION = ['qwen/qwen3.8-27b'];              // up to 3 images a request
+const GEMINI_VISION = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+const GEMINI_TEXT = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+let lastModel = '';
 
 const DIRECTOR = `You are the creative director and editor inside Legacy Studio, the content tool of Legacy Sports Advisors, a sports agency that works with football players on the transfer portal, high school recruiting and NIL deals. You make sports media at the level of Bleacher Report, House of Highlights, Overtime and CBS Sports: bold, clean, confident and professional. Never cheesy, no emojis inside graphics, nothing that looks generic or AI-made.
 
@@ -40,23 +43,34 @@ A graphic or carousel plan: {"kind":"graphic"|"carousel","template":template id,
 Ops change the current project: captions{on,style,color,highlight}, filter{value,clip}, transition{value,clip}, speed{clip,value}, trim{clip,in,out}, remove{clip}, move{clip,to}, zoom{value,clip}, text{text,at,dur,y,anim,color,bg}, remove_text{index}, accent{value}, font{value}, motion{value}, music_volume{value}, size{value}, field{slide,key,value}, template{slide,value}, add_slide{template,data}, remove_slide{slide}, pace{value}, target{value}, slowmo{value}, remove_silence{}, rebuild{}. Clip and slide numbers start at 0.
 Use a plan to make something new or start over, and ops to change what exists. If the request needs footage and no clips are attached, ask for them and return "plan": null.`;
 
-async function groq(key: string, model: string, messages: unknown[], jsonOut = true) {
-  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, temperature: 0.4, max_completion_tokens: 4000, ...(jsonOut ? { response_format: { type: 'json_object' } } : {}) })
-  });
-  if (!r.ok) throw new Error('groq_' + r.status + ' ' + (await r.text()).slice(0, 200));
-  const j = await r.json();
-  return j.choices?.[0]?.message?.content || '';
+const clean = (t: string) => t.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+async function groq(key: string, models: string[], messages: unknown[], jsonOut = true) {
+  let err = '';
+  for (const model of models) {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, temperature: 0.4, max_completion_tokens: 4000, ...(jsonOut ? { response_format: { type: 'json_object' } } : {}) })
+    });
+    if (r.ok) { const j = await r.json(); lastModel = model; return clean(j.choices?.[0]?.message?.content || ''); }
+    err = 'groq ' + model + ' ' + r.status + ' ' + (await r.text()).slice(0, 160);
+    console.log(err);
+    if (r.status === 401) break; // bad key: no point trying other models
+  }
+  throw new Error(err);
 }
-async function gemini(key: string, system: string, parts: unknown[], jsonOut = true) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.4, ...(jsonOut ? { responseMimeType: 'application/json' } : {}) } })
-  });
-  if (!r.ok) throw new Error('gemini_' + r.status + ' ' + (await r.text()).slice(0, 200));
-  const j = await r.json();
-  return j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+async function gemini(key: string, models: string[], system: string, parts: unknown[], jsonOut = true) {
+  let err = '';
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.4, ...(jsonOut ? { responseMimeType: 'application/json' } : {}) } })
+    });
+    if (r.ok) { const j = await r.json(); lastModel = model; return clean(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || ''); }
+    err = 'gemini ' + model + ' ' + r.status + ' ' + (await r.text()).slice(0, 160);
+    console.log(err);
+    if (r.status === 400 && /API key/i.test(err)) break;
+  }
+  throw new Error(err);
 }
 const img64 = (d: string) => ({ mime: (d.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg', data: d.split(',')[1] || '' });
 function parse(s: string) { try { return JSON.parse(s); } catch { const m = s.match(/\{[\s\S]*\}/); if (m) { try { return JSON.parse(m[0]); } catch { /* fall through */ } } return null; } }
@@ -70,7 +84,8 @@ Deno.serve(async (req) => {
     const GROQ = Deno.env.get('GROQ_API_KEY'), GEM = Deno.env.get('GEMINI_API_KEY');
     const provider = GROQ && GEM ? 'Groq + Gemini' : GROQ ? 'Groq' : GEM ? 'Gemini' : null;
     const body = await req.json();
-    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT : GEMINI, vision: GEM ? 'Gemini' : 'Groq', thinking: GROQ ? 'Groq' : 'Gemini' } : { error: 'no_key' });
+    if (body.mode === 'ping') console.log(JSON.stringify({ mode: 'ping', groq: !!GROQ, gemini: !!GEM }));
+    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT[0] : GEMINI_TEXT[0], vision: GEM ? 'Gemini' : 'Groq', thinking: GROQ ? 'Groq' : 'Gemini' } : { error: 'no_key' });
     if (!provider) return json({ error: 'no_key' });
 
     if (body.mode === 'look') {
@@ -82,20 +97,24 @@ Deno.serve(async (req) => {
         if (!frames.length) continue;
         try {
           // footage goes to Gemini when it's set up (frames only, no names); Groq's vision model is the backup
-          const text = GEM
-            ? await gemini(GEM, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false)
-            : await groq(GROQ!, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false);
+          const viaGroq = () => groq(GROQ!, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.slice(0, 3).map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false);
+          let text = '';
+          if (GEM) { try { text = await gemini(GEM, GEMINI_VISION, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false); } catch (e) { if (!GROQ) throw e; text = await viaGroq(); } }
+          else text = await viaGroq();
           looks[c.id] = text.trim().slice(0, 300);
         } catch (e) { looks[c.id] = ''; console.log('look failed', String(e)); }
       }
+      console.log(JSON.stringify({ mode: 'look', model: lastModel, clips: Object.keys(looks).length, described: Object.values(looks).filter(Boolean).length }));
       return json({ looks, by: GEM ? 'Gemini' : 'Groq' });
     }
 
     if (body.mode === 'describe_ref') {
       const ask = `This is a reference post the team likes${body.post_type ? ' for ' + body.post_type + ' posts' : ''}.${body.notes ? ' Their note: ' + body.notes : ''} In two or three short sentences, describe the style to copy: layout, type (fonts, weight, case), colors, photo treatment, motion or editing feel if shown. Plain words, no intro.`;
-      const text = GROQ
-        ? await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: body.image } }] }], false)
-        : await gemini(GEM!, 'You are a sports media art director.', [{ text: ask }, { inline_data: { mime_type: img64(body.image).mime, data: img64(body.image).data } }], false);
+      const viaGemini = () => gemini(GEM!, GEMINI_VISION, 'You are a sports media art director.', [{ text: ask }, { inline_data: { mime_type: img64(body.image).mime, data: img64(body.image).data } }], false);
+      let text = '';
+      if (GROQ) { try { text = await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: body.image } }] }], false); } catch (e) { if (!GEM) throw e; text = await viaGemini(); } }
+      else text = await viaGemini();
+      console.log(JSON.stringify({ mode: 'describe_ref', model: lastModel, ok: !!text.trim() }));
       return json({ description: text.trim().slice(0, 600) });
     }
 
@@ -105,10 +124,11 @@ Deno.serve(async (req) => {
       const user = `Context (JSON):\n${JSON.stringify(ctx).slice(0, 12000)}\n\nRequest: ${body.message}`;
       const text = GROQ
         ? await groq(GROQ, GROQ_TEXT, [{ role: 'system', content: DIRECTOR }, ...history, { role: 'user', content: user }])
-        : await gemini(GEM!, DIRECTOR, [{ text: history.map((h: any) => h.role + ': ' + h.content).join('\n') + '\n\n' + user }]);
+        : await gemini(GEM!, GEMINI_TEXT, DIRECTOR, [{ text: history.map((h: any) => h.role + ': ' + h.content).join('\n') + '\n\n' + user }]);
       const out = parse(text);
+      console.log(JSON.stringify({ mode: 'chat', by: GROQ ? 'Groq' : 'Gemini', model: lastModel, parsed: !!out, plan: out?.plan ? (out.plan.kind || 'yes') : null, ops: Array.isArray(out?.ops) ? out.ops.length : 0 }));
       if (!out) return json({ error: 'bad_reply' });
-      return json({ reply: out.reply || '', plan: out.plan || null, ops: Array.isArray(out.ops) ? out.ops : [], provider });
+      return json({ reply: out.reply || '', plan: out.plan || null, ops: Array.isArray(out.ops) ? out.ops : [], provider, model: lastModel });
     }
     return json({ error: 'unknown_mode' }, 400);
   } catch (e) {
