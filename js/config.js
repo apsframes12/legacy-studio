@@ -6,3 +6,7 @@ export const SUPABASE_KEY = 'sb_publishable_EQAbk-kvdyF48vTxjY6bdA_fvrD7hY8';
 export const ARM_URL = '../legacy-crm/';
 export const PF_URL = '../programfit/';
 export const V = '1';
+
+// Google Drive (optional). Public IDs from a free Google Cloud project, restricted to apsframes12.github.io.
+// Setup steps are in the README. Leave empty and the Drive buttons explain how to turn it on.
+export const GOOGLE = { clientId: '', apiKey: '' };

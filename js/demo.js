@@ -27,11 +27,11 @@
   const FILES = new Map();
   let n = 0; const nid = () => 'd' + (++n) + Math.random().toString(36).slice(2, 7);
   function q(table) {
-    const f = []; let op = 'select', payload = null, single = 0, order = null, lim = null, inF = null;
+    const f = [], nf = []; let op = 'select', payload = null, single = 0, order = null, lim = null, inF = null;
     const rows = () => (T[table] ||= []);
-    const match = r => f.every(([k, v]) => String(r[k]) === String(v)) && (!inF || inF[1].map(String).includes(String(r[inF[0]])));
+    const match = r => f.every(([k, v]) => String(r[k]) === String(v)) && nf.every(([k, v]) => String(r[k]) !== String(v)) && (!inF || inF[1].map(String).includes(String(r[inF[0]])));
     const api = {
-      select() { if (op === 'select') op = 'select'; return api; }, eq(k, v) { f.push([k, v]); return api; }, in(k, v) { inF = [k, v]; return api; },
+      select() { if (op === 'select') op = 'select'; return api; }, eq(k, v) { f.push([k, v]); return api; }, neq(k, v) { nf.push([k, v]); return api; }, in(k, v) { inF = [k, v]; return api; },
       order(k, o = {}) { order = [k, o.ascending !== false]; return api; }, limit(x) { lim = x; return api; }, range() { return api; },
       single() { single = 1; return api; }, maybeSingle() { single = 2; return api; },
       insert(p) { op = 'insert'; payload = p; return api; }, update(p) { op = 'update'; payload = p; return api; }, delete() { op = 'delete'; return api; }, upsert(p) { op = 'upsert'; payload = p; return api; },

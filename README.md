@@ -19,6 +19,24 @@ Legacy Studio makes sports graphics, carousels, short videos and long videos for
 - Footage stays on the computer it was added from (browser storage). Photos, logos and music under 50 MB also go to the `studio` bucket so projects open anywhere. Clips can be backed up from the Timeline export panel.
 - **Send to Legacy ARM** uploads the finished post to the athlete's media and adds a draft to the Legacy ARM content queue.
 
+## Media: Legacy ARM vault, Google Drive, this device
+
+Add media opens one picker for every editor:
+- **Legacy ARM media vault**: photos and clips already filed under an athlete in Legacy ARM. AI mode pulls an athlete's vault photos or clips by itself when you name them and nothing is attached.
+- **Upload from this device**: photos can be filed under an athlete in Legacy ARM as you upload. Videos stay on the device unless you tick Videos too, because Supabase's free plan has 1 GB of file storage. Files over 50 MB always stay on the device.
+- **Google Drive**: pick photos and videos from Drive. They're filed in Legacy ARM as a link only, so they use no Supabase storage. Legacy ARM's athlete Media panel has the same From Google Drive button.
+
+### Turning on Google Drive (once, free, about 10 minutes)
+An adult's Google account may be needed for Google Cloud.
+1. console.cloud.google.com: create a project named Legacy Apps.
+2. APIs & Services, Library: turn on the Google Drive API and the Google Picker API.
+3. OAuth consent screen: External, app name Legacy Apps, add your email, and add each teammate's Google email under Test users.
+4. Credentials: create an OAuth client ID, type Web application, with https://apsframes12.github.io under Authorized JavaScript origins.
+5. Credentials: create an API key, restricted to websites https://apsframes12.github.io/* and to the Google Picker API.
+6. Put both in `js/config.js` (`GOOGLE = { clientId, apiKey }`) here and in Legacy ARM. Both are public IDs.
+
+The apps ask only for the drive.file permission, so they see just the files someone picks.
+
 ## Demo
 
 Add `?demo` to the address to try it with fake data and no sign-in.

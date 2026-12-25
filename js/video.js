@@ -3,6 +3,7 @@ import { TPL, OVERLAY_TEMPLATES, GRAPHIC_TEMPLATES, SIZES, SIZE_LABEL, FONTS, AC
 import { FILTERS, TRANSITIONS, CAPTION_STYLES, TEXT_ANIMS, ZOOMS, layout, totalDur, visible, srcTime, drawFrame, dims, clipDur, blankVideo } from './timeline.js';
 import { $, $$, esc, toast, ICON, busy, download, slug, pickFiles, fmtTime, form } from './ui.js';
 import { uid, state, athleteName, athleteFields, sendToArm } from './store.js';
+import { pickMedia } from './vault.js';
 import * as A from './assets.js';
 import { exportVideo, canExportVideo, forgetInputs } from './render.js';
 import { autoCaptions, timeTyped, toSrt } from './captions.js';
@@ -146,9 +147,9 @@ export function videoManual(el, E) {
     else if (r.kind === 'audio') { layout(V); const T = Math.max(totalDur(V), 1); V.audio.push({ id: uid(), asset: r.id, start: 0, in: 0, volume: 0.8, fadeOut: 1.2, end: Math.min(T, r.dur || T) }); if (r.an?.beats) V.beats = r.an.beats; }
     commit(); renderTl(); player.redraw(); if (!quiet) toast('Added to the timeline');
   }
-  $('[data-import]', el).onclick = async () => importAndAdd(await pickFiles('video/*,image/*,audio/*'), false);
+  $('[data-import]', el).onclick = async () => importAndAdd(await pickMedia('video/*,image/*,audio/*', true, { athleteId: P.athlete_id }), false);
   const dz = $('[data-drop]', el);
-  dz.onclick = async () => importAndAdd(await pickFiles('video/*,image/*,audio/*'), true);
+  dz.onclick = async () => importAndAdd(await pickMedia('video/*,image/*,audio/*', true, { athleteId: P.athlete_id }), true);
   el.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
   el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) dz.classList.remove('over'); });
   el.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); importAndAdd([...e.dataTransfer.files], true); });
@@ -346,7 +347,7 @@ export function videoManual(el, E) {
     const ct = $('[data-cardt]', r); if (ct) ct.onchange = ch(t => { const ath = state.athletes.find(a => a.id === P.athlete_id); item.card = { template: t.value, data: t.value === 'title' ? { kicker: item.card.data?.kicker || '', headline: item.card.data?.headline || 'Title', dim: false } : { ...graphicData(t.value, {}, ath), photo: item.card.data?.photo } }; }, true);
     $$('[data-cardf]', r).forEach(i => i.oninput = () => { item.card.data = { ...item.card.data, [i.dataset.cardf]: i.value }; E.dirty(); player.redraw(); });
     $$('[data-cardf]', r).forEach(i => i.onchange = () => commit());
-    const cp = $('[data-cardphoto]', r); if (cp) cp.onclick = async () => { const f = await pickFiles('image/*', false); if (!f.length) return; const [id] = await A.importFiles(f, V.assets); item.card.data = { ...item.card.data, photo: id }; await A.image(id, V.assets); commit(); renderAll(); };
+    const cp = $('[data-cardphoto]', r); if (cp) cp.onclick = async () => { const f = await pickMedia('image/*', false, { athleteId: P.athlete_id }); if (!f.length) return; const [id] = await A.importFiles(f, V.assets); item.card.data = { ...item.card.data, photo: id }; await A.image(id, V.assets); commit(); renderAll(); };
     $$('[data-t]', r).forEach(i => i.oninput = () => { const k = i.dataset.t; item[k] = i.value; if (k === 'stroke' || k === 'bg') { const b = $(`[data-tb="${k}"]`, r); if (b) b.checked = true; } E.dirty(); player.redraw(); });
     $$('[data-t]', r).forEach(i => i.onchange = () => { commit(); renderTl(); });
     $$('[data-tb]', r).forEach(i => i.onchange = ch(t => { const k = t.dataset.tb; if (k === 'upper') item.upper = t.checked; else item[k] = t.checked ? $(`[data-t="${k}"]`, r).value : null; }));

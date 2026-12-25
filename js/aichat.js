@@ -2,8 +2,9 @@
 // (Groq or Gemini, through the studio-ai Edge Function) plans the edit, looks at frames of your clips and
 // writes the text. Without a key, the built-in editor still cuts the video from the footage and music analysis,
 // but it only understands simple requests.
-import { $, $$, esc, toast, ICON, busy, pickFiles } from './ui.js';
-import { state, ai, athleteName, athleteFields, loadRefs, uid } from './store.js';
+import { $, $$, esc, toast, ICON, busy, slug } from './ui.js';
+import { state, ai, athleteName, athleteFields, athletePhotoBlob, loadRefs, uid } from './store.js';
+import { pickMedia, athleteMedia } from './vault.js';
 import * as A from './assets.js';
 import { TPL, GRAPHIC_TEMPLATES, SIZES, drawSlide, defaults, TEMPLATES } from './templates.js';
 import { analyzeAsset, describe } from './analyze.js';
@@ -91,7 +92,7 @@ export function aiView(el, E) {
     for (const r of recs) { if (r.kind === 'video' && !r.thumb) A.videoThumb(r.id, D.assets).then(() => renderAssets()); if (r.kind === 'image') A.url(r.id, D.assets).then(u => { const i = $(`[data-ai-thumb="${r.id}"]`, el); if (i && u) i.src = u; }); }
   }
   async function attach(files) {
-    files = files || await pickFiles(vid ? 'video/*,image/*,audio/*' : 'image/*'); if (!files.length) return;
+    files = files || await pickMedia(vid ? 'video/*,image/*,audio/*' : 'image/*', true, { athleteId: P.athlete_id }); if (!files.length) return;
     const bz = busy($('.stage', el), 'Adding files');
     try { await A.importFiles(files, D.assets, { onProgress: (i, n, name) => bz.set(i / n, name) }); E.dirty(); renderAssets(); toast(`${files.length} file${files.length > 1 ? 's' : ''} added`); }
     catch (e) { toast(e.message); } finally { bz.done(); }
@@ -118,6 +119,7 @@ export function aiView(el, E) {
     $('[data-in]', el).value = '';
     try {
       const st = await aiStatus();
+      await autoMedia(text).catch(e => console.warn('vault media', e));
       // watch the footage first
       if (vid) {
         const recs = Object.values(D.assets).filter(r => (r.kind === 'video' || r.kind === 'audio') && (!r.an || r.an.v !== 2 || (r.kind === 'video' && !r._kf)));
@@ -133,6 +135,24 @@ export function aiView(el, E) {
       typing(false);
       await apply(result, text);
     } catch (e) { console.error(e); typing(false); say('Something went wrong on my side: ' + (e.message || e) + '. Your project is safe. Try again, or switch to Manual mode.'); }
+  }
+  /* When an athlete is named (or picked) and nothing is attached, use their media from Legacy ARM. */
+  async function autoMedia(text) {
+    const low = text.toLowerCase(), rx = w => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+    const named = state.athletes.find(a => { const n = athleteName(a).toLowerCase(), l = (a.last_name || '').toLowerCase(); return (n && low.includes(n)) || (l.length > 3 && rx(l).test(text)); });
+    const ath = named || state.athletes.find(a => a.id === P.athlete_id);
+    if (!ath) return;
+    const has = k => Object.values(D.assets).some(r => r.kind === k);
+    const kind = vid ? 'video' : 'image';
+    if (has(kind)) return;
+    tstat(`Getting ${athleteName(ath)}'s ${vid ? 'clips' : 'photos'} from Legacy ARM`);
+    const files = await athleteMedia(ath.id, kind, vid ? 6 : 1);
+    if (!files.length && !vid) { const pb = await athletePhotoBlob(ath).catch(() => null); if (pb) files.push(new File([pb], slug(athleteName(ath)) + '.jpg', { type: pb.type || 'image/jpeg' })); }
+    if (vid && files.length && !has('image')) files.push(...await athleteMedia(ath.id, 'image', 2));
+    if (!files.length) return;
+    await A.importFiles(files, D.assets); renderAssets(); E.dirty();
+    const v = files.filter(f => /^video/.test(f.type)).length, ph = files.length - v;
+    D._autoNote = `Used ${[v && `${v} clip${v > 1 ? 's' : ''}`, ph && `${ph} photo${ph > 1 ? 's' : ''}`].filter(Boolean).join(' and ')} of ${athleteName(ath)} from Legacy ARM`;
   }
   async function askModel(text) {
     const ath = state.athletes.find(a => a.id === P.athlete_id);
@@ -167,6 +187,7 @@ export function aiView(el, E) {
   }
   async function apply(res, text) {
     const steps = [];
+    if (D._autoNote) { steps.push(D._autoNote); delete D._autoNote; }
     let reply = res.reply || '';
     const plan = res.plan || null;
     if (plan?.athleteId || plan?.athlete) { const a = state.athletes.find(x => x.id === plan.athleteId || athleteName(x).toLowerCase() === String(plan.athlete || '').toLowerCase()); if (a) { P.athlete_id = a.id; plan.athleteId = a.id; E.setAthlete?.(a.id); steps.push('For ' + athleteName(a)); } }
@@ -176,7 +197,7 @@ export function aiView(el, E) {
     if (plan && vid) {
       const v = plan.video || plan;
       const hasFootage = Object.values(D.assets).some(r => r.kind === 'video' || r.kind === 'image');
-      if (!hasFootage) { say(reply || 'Add your clips first (and a song if you want it cut to the beat), then send that again. I\'ll watch them for the best moments.', [], [['attach', 'Add clips']]); D.pending = text; return; }
+      if (!hasFootage) { say(reply || 'Add your clips first, from this device or the Legacy ARM vault (and a song if you want it cut to the beat), then send that again. I\'ll watch them for the best moments.', [], [['attach', 'Add clips']]); D.pending = text; return; }
       const b = buildVideo(P, { ...v, size: plan.size || v.size, style: plan.style || v.style, athleteId: plan.athleteId }, D.assets);
       D.lastPlan = { ...v, size: D.size }; D.aiTouched = true;
       const R = RECIPES[v.recipe] || RECIPES.highlight;
@@ -212,7 +233,7 @@ export function aiView(el, E) {
       D.aiTouched = true; slide = 0;
       steps.push(P.kind === 'carousel' ? `${D.slides.length} slides: ${D.slides.map(s => TPL[s.template].name).join(', ')}` : `Template: ${TPL[D.slides[0].template].name}`);
       steps.push(`${{ '4x5': 'Feed size (4:5)', '1x1': 'Square', '9x16': 'Story size (9:16)', '16x9': 'Wide (16:9)' }[D.size] || D.size}, accent color ${D.style.accent}`);
-      if (!D.slides.some(s => s.data.photo) && D.slides.some(s => TPL[s.template].fields.some(f => f.id === 'photo'))) steps.push('No photo yet. Attach one, or save a profile photo in Legacy ARM');
+      if (!D.slides.some(s => s.data.photo) && D.slides.some(s => TPL[s.template].fields.some(f => f.id === 'photo'))) steps.push('No photo yet. Attach one, or add photos for this athlete in Legacy ARM');
       if (D.caption) steps.push('Wrote a caption for the post');
       if (!reply) reply = res.local ? 'Here it is. Tell me what to change, or open Manual mode to edit any text, photo or color.' : 'Here it is. Tell me what to change.';
       paint();

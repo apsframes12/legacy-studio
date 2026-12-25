@@ -1,7 +1,8 @@
 // Legacy Studio app shell: one sign-in shared with Legacy ARM and ProgramFit, pages, and the editor.
 import { ARM_URL, PF_URL } from './config.js';
 import { sb, state, DEMO, loadProfile, loadAthletes, loadPresets, savePreset, deletePreset, loadRefs, addRef, updateRef, deleteRef, loadProjects, getProject, createProject, saveProject, deleteProject, signed, athleteName, ai } from './store.js';
-import { $, $$, esc, toast, ago, KIND_LABEL, ICON, APPS, form, busy } from './ui.js';
+import { $, $$, esc, toast, ago, KIND_LABEL, ICON, form, busy } from './ui.js';
+import { mountApps } from './legacy-apps.js';
 import { loadFonts, TPL, GRAPHIC_TEMPLATES, FONTS, ACCENTS, SIZE_LABEL } from './templates.js';
 import { blankDesign, designManual } from './design.js';
 import { blankVideo, FILTERS, CAPTION_STYLES } from './timeline.js';
@@ -45,16 +46,13 @@ function topbar(on) {
   return `<header class="top">
     <a class="logo" href="#home">${ICON.mark()}<b>Legacy Studio</b><span>studio</span></a>
     <nav class="tnav">${[['home', 'Make'], ['projects', 'Projects'], ['refs', 'References'], ['presets', 'Presets']].map(([k, l]) => `<a href="#${k}" class="${on === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
-    <div class="tright"><div class="apps"><button class="appsbtn" data-apps title="Legacy apps">${ICON.apps}</button>
-      <div class="appsmenu" data-appsmenu hidden>${APPS(ARM_URL, PF_URL).map(a => `<a href="${a.href}" class="${a.on ? 'on' : ''}"><span class="ic">${a.icon}</span>${a.name}</a>`).join('')}
-      <div class="who"><span class="avatar">${esc(ini)}</span><span class="grow" style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(me?.full_name || me?.email || '')}<br><span class="mono">${esc(me?.role || '')} · one sign-in for all three</span></span><button class="btn xs" data-out>Sign out</button></div></div></div></div>
+    <div class="tright"><div class="apps" data-appsmount></div></div>
   </header>`;
 }
 function wireTop() {
-  const b = $('[data-apps]'), m = $('[data-appsmenu]');
-  b.onclick = e => { e.stopPropagation(); m.hidden = !m.hidden; };
-  document.addEventListener('click', e => { if (!m.contains(e.target)) m.hidden = true; }, { once: false });
-  $('[data-out]').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+  const me = state.profile; const ini = (me?.full_name || me?.email || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const box = mountApps($('[data-appsmount]'), 'studio', { footer: `<div class="who"><span class="avatar">${esc(ini)}</span><span class="grow" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;color:var(--ink)">${esc(me?.full_name || me?.email || '')}<br><span class="mono" style="color:var(--mute)">${esc(me?.role || '')} · one sign-in for all three</span></span><button class="btn xs" data-out>Sign out</button></div>` });
+  box.querySelector('[data-out]').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
 async function route() {
@@ -257,7 +255,7 @@ async function openEditor(id) {
     setMode(m) { mode = m; mount(); },
     setAthlete(aid) { P.athlete_id = aid; const s = $('[data-pathlete]'); if (s) s.value = aid || ''; E.dirty(); }
   };
-  const clean = (k, v) => (k === '_s' || k === '_d' || k === '_ph' || k === '_phKey' || k === '_kf' || k === '_last' || k === '_u') ? undefined : v;
+  const clean = (k, v) => (k === '_s' || k === '_d' || k === '_ph' || k === '_phKey' || k === '_kf' || k === '_last' || k === '_u' || k === '_autoNote') ? undefined : v;
   async function save() {
     if (saving) { again = true; return; } saving = true;
     try {

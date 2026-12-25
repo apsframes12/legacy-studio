@@ -2,6 +2,7 @@
 import { TPL, GRAPHIC_TEMPLATES, SIZES, SIZE_LABEL, FONTS, ACCENTS, drawSlide, defaults } from './templates.js';
 import { $, $$, esc, toast, ICON, busy, download, slug, pickFiles } from './ui.js';
 import { uid, state, athleteName, athleteFields, athletePhotoBlob, sendToArm } from './store.js';
+import { pickMedia, athleteMedia } from './vault.js';
 import * as A from './assets.js';
 import { exportPng, exportZip, exportMotion, slideCanvas, toBlob, canExportVideo } from './render.js';
 
@@ -114,7 +115,7 @@ export function designManual(el, E) {
     $$('[data-img]', r).forEach(z => {
       const fid = z.dataset.img;
       const set = async files => { if (!files.length) return; const [id] = await A.importFiles(files, D.assets); s.data[fid] = id; await A.image(id, D.assets); changed(); renderRight(); };
-      z.onclick = async e => { if (e.target.dataset.clear != null) { delete s.data[fid]; changed(); renderRight(); return; } set(await pickFiles('image/*', false)); };
+      z.onclick = async e => { if (e.target.dataset.clear != null) { delete s.data[fid]; changed(); renderRight(); return; } set(await pickMedia('image/*', false, { athleteId: P.athlete_id })); };
       z.ondragover = e => { e.preventDefault(); z.classList.add('over'); }; z.ondragleave = () => z.classList.remove('over');
       z.ondrop = e => { e.preventDefault(); z.classList.remove('over'); set([...e.dataTransfer.files].filter(f => f.type.startsWith('image'))); };
     });
@@ -125,7 +126,7 @@ export function designManual(el, E) {
     // layers
     $$('[data-addl]', r).forEach(b => b.onclick = async () => {
       const type = b.dataset.addl; let src = null;
-      if (type === 'image') { const f = await pickFiles('image/*', false); if (!f.length) return; [src] = await A.importFiles(f, D.assets); await A.image(src, D.assets); }
+      if (type === 'image') { const f = await pickMedia('image/*', false, { athleteId: P.athlete_id }); if (!f.length) return; [src] = await A.importFiles(f, D.assets); await A.image(src, D.assets); }
       const L = { id: uid(), type, x: 0.1, y: 0.1, w: type === 'text' ? 0.8 : 0.3, h: type === 'text' ? 0.1 : 0.2, text: type === 'text' ? 'Your text' : undefined, size: 0.07, color: type === 'rect' ? D.style.accent : '#ffffff', font: 'display', src, opacity: 1 };
       (s.layers ||= []).push(L); selLayer = L.id; changed(); renderRight();
     });
@@ -171,10 +172,11 @@ export function designManual(el, E) {
   async function fillAthlete(a) {
     const f = athleteFields(a);
     let photoId = null;
-    const pb = await athletePhotoBlob(a).catch(() => null);
+    let pb = await athletePhotoBlob(a).catch(() => null);
     if (pb) photoId = await A.importBlob(pb, `${slug(athleteName(a))}.jpg`, D.assets);
+    else { const [vf] = await athleteMedia(a.id, 'image', 1); if (vf) { pb = vf; [photoId] = await A.importFiles([vf], D.assets); } }
     for (const s of D.slides) { const t = TPL[s.template]; for (const fl of t.fields) { if (f[fl.id] != null && f[fl.id] !== '') s.data[fl.id] = f[fl.id]; if (fl.id === 'photo' && photoId) s.data.photo = photoId; } }
-    if (!pb) toast(`${athleteName(a)} has no profile photo in Legacy ARM yet, so add one here`);
+    if (!pb) toast(`${athleteName(a)} has no photos in Legacy ARM yet, so add one here`);
   }
 
   /* ---------- canvas dragging ---------- */

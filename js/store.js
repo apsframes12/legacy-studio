@@ -1,5 +1,6 @@
 // Data layer: Supabase (shared Legacy login), the Studio tables, and a local media library in the browser.
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, GOOGLE } from './config.js';
+import { driveBlob } from './legacy-google.js';
 
 export const DEMO = /[?&]demo/.test(location.search);
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -113,6 +114,36 @@ export async function cloudSave(asset) {
   return path;
 }
 export async function cloudLoad(path) { const r = await sb.storage.from('studio').download(path); return r.error ? null : r.data; }
+
+/* ---------- Legacy ARM media vault (bucket athlete-files, folder media/<athlete>, table media) ---------- */
+export const VAULT_LIMIT = 50 * 1024 * 1024;   // same cap as Legacy ARM's own upload
+export async function loadVault(athleteId) {
+  let q = sb.from('media').select('id,athlete_id,file_path,file_name,mime_type,caption,status,created_at').neq('status', 'rejected').order('created_at', { ascending: false }).limit(300);
+  if (athleteId) q = q.eq('athlete_id', athleteId);
+  return (must(await q) || []).filter(m => /^(image|video)\//.test(m.mime_type || '') || /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm)$/i.test(m.file_name || ''));
+}
+export async function vaultLoad(path) { const r = await sb.storage.from('athlete-files').download(path); return r.error ? null : r.data; }
+export async function vaultFile(m) {
+  const b = /^drive:/.test(m.file_path) ? await driveBlob(GOOGLE, m.file_path.slice(6)) : await vaultLoad(m.file_path);
+  if (!b) throw new Error(`Couldn't open ${m.file_name || 'that file'} from Legacy ARM.`);
+  const f = new File([b], m.file_name || m.file_path.split('/').pop(), { type: m.mime_type || b.type });
+  Object.defineProperty(f, /^drive:/.test(m.file_path) ? '_drive' : '_vault', { value: /^drive:/.test(m.file_path) ? m.file_path.slice(6) : m.file_path });
+  return f;
+}
+/* A Drive file filed in the vault by reference only: no copy in Supabase storage. */
+export async function saveDriveRef({ athleteId, id, name, mimeType, caption }) {
+  if (!athleteId) throw new Error('Pick an athlete. Legacy ARM files media under an athlete.');
+  must(await sb.from('media').insert({ athlete_id: athleteId, uploaded_by: state.me?.id, file_path: 'drive:' + id, file_name: name, mime_type: mimeType, caption: caption || null, status: 'approved' }));
+}
+const safeName = n => String(n || 'file').replace(/[^\w.\-]+/g, '_').slice(-80);
+export async function saveToVault({ athleteId, file, caption }) {
+  if (!athleteId) throw new Error('Pick an athlete. Legacy ARM files media under an athlete.');
+  if (file.size > VAULT_LIMIT) throw new Error(`${file.name} is over 50 MB, so it stays on this device only.`);
+  const path = `media/${athleteId}/${Date.now()}-${safeName(file.name)}`;
+  must(await sb.storage.from('athlete-files').upload(path, file, { contentType: file.type, upsert: false }));
+  must(await sb.from('media').insert({ athlete_id: athleteId, uploaded_by: state.me?.id, file_path: path, file_name: file.name, mime_type: file.type, caption: caption || null, status: 'approved' }));
+  return path;
+}
 
 /* ---------- send to Legacy ARM's content queue ---------- */
 export async function sendToArm({ athleteId, blobs, blob, ext, caption }) {

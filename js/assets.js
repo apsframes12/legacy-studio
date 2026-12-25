@@ -1,6 +1,8 @@
 // Media for a project: photos, logos, clips and music. Kept in the browser (IndexedDB) and, when small enough, in the
 // team's private Studio storage so the project opens on another computer too.
-import { uid, localPut, localGet, cloudSave, cloudLoad, CLOUD_LIMIT } from './store.js';
+import { uid, localPut, localGet, cloudSave, cloudLoad, CLOUD_LIMIT, vaultLoad } from './store.js';
+import { GOOGLE } from './config.js';
+import { driveBlob } from './legacy-google.js';
 
 const blobs = new Map();   // id -> Blob
 const urls = new Map();    // id -> object URL
@@ -42,11 +44,11 @@ export async function importFiles(files, manifest, { onProgress } = {}) {
     if (kind === 'file') continue;
     const id = uid();
     const meta = await probe(file, kind).catch(() => ({}));
-    const rec = { id, name: file.name, type: file.type || '', kind, ...meta, size: file.size, added: Date.now() };
+    const rec = { id, name: file.name, type: file.type || '', kind, ...meta, size: file.size, added: Date.now(), ...(file._vault ? { vault: file._vault } : {}), ...(file._drive ? { drive: file._drive } : {}) };
     await localPut({ ...rec, blob: file });
     blobs.set(id, file);
     manifest[id] = rec;
-    if (kind !== 'video' && file.size <= CLOUD_LIMIT) cloudSave({ ...rec, blob: file }).then(p => { if (p) manifest[id].cloud = p; });
+    if (!file._vault && !file._drive && kind !== 'video' && file.size <= CLOUD_LIMIT) cloudSave({ ...rec, blob: file }).then(p => { if (p) manifest[id].cloud = p; });
     ids.push(id);
   }
   return ids;
@@ -58,7 +60,7 @@ export async function importBlob(blob, name, manifest) {
 export async function backupVideos(manifest, onProgress) {
   let done = 0, skipped = 0;
   for (const rec of Object.values(manifest)) {
-    if (rec.kind !== 'video' || rec.cloud) continue;
+    if (rec.kind !== 'video' || rec.cloud || rec.vault || rec.drive) continue;
     const b = await blob(rec.id, manifest); if (!b) continue;
     if (b.size > CLOUD_LIMIT) { skipped++; continue; }
     const p = await cloudSave({ ...rec, blob: b }); if (p) { rec.cloud = p; done++; }
@@ -76,6 +78,8 @@ export async function blob(id, manifest) {
     if (loc?.blob) { blobs.set(id, loc.blob); return loc.blob; }
     const rec = manifest?.[id];
     if (rec?.cloud) { const b = await cloudLoad(rec.cloud); if (b) { blobs.set(id, b); localPut({ ...rec, blob: b }).catch(() => { }); return b; } }
+    if (rec?.drive) { const b = await driveBlob(GOOGLE, rec.drive, { quiet: true }).catch(() => null); if (b) { blobs.set(id, b); localPut({ ...rec, blob: b }).catch(() => { }); return b; } }
+    if (rec?.vault) { const b = await vaultLoad(rec.vault); if (b) { blobs.set(id, b); localPut({ ...rec, blob: b }).catch(() => { }); return b; } }
     return null;
   })();
   pending.set(id, p);
