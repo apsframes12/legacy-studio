@@ -86,7 +86,7 @@ async function pHome(el) {
         <button class="btn hot" data-make>${ICON.spark} Make it</button>
       </div>
     </div>
-    <div class="row" style="margin-top:10px"><span class="dot" style="background:${st?.provider ? 'var(--green)' : 'var(--amber)'}"></span><span class="mono">${st?.provider ? 'Smart AI is on (' + esc(st.provider) + ')' : 'Built-in editor for now. Smart AI turns on once a free Groq or Gemini key is added in Supabase.'}</span></div>
+    <div class="row" style="margin-top:10px"><span class="dot" style="background:${st?.provider ? 'var(--green)' : 'var(--amber)'}"></span><span class="mono">${st?.provider ? 'Smart AI is on (' + esc(st.provider) + ')' : 'Built-in editor for now. Smart AI turns on once the free Groq and Gemini keys are added in Supabase.'}</span></div>
     <div class="ideas">${['Workout edit of my training clips, cut to the beat', 'Commitment graphic with a gold accent', 'Highlight reel with slow-mo on the best plays and a stat card', 'Portal profile carousel', 'Clean interview clip with captions, cut out the pauses', 'Gameday graphic vs Allen, Friday 7:30 PM'].map(s => `<button class="idea" data-idea="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     <div class="sect"><div class="secthead"><h2 class="h2">Start from scratch</h2></div>
       <div class="row">${['graphic', 'carousel', 'short', 'long'].map(k => `<button class="btn" data-blank="${k}">${KIND_LABEL[k]}</button>`).join('')}</div></div>

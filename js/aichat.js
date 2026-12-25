@@ -104,11 +104,11 @@ export function aiView(el, E) {
   async function showStatus() {
     const st = await aiStatus(); const box = $('[data-aistate]', el);
     const on = st?.provider;
-    box.innerHTML = `<div class="aistate"><span class="dot" style="background:${on ? 'var(--green)' : 'var(--amber)'}"></span><span class="grow">${on ? `Smart AI is on (${esc(st.provider)}${st.model ? ', ' + esc(st.model) : ''})` : 'Built-in editor. Simple requests only until the free AI key is added.'}</span>${on ? '' : '<button class="btn xs" data-kh>How to turn on</button>'}</div>`;
+    box.innerHTML = `<div class="aistate"><span class="dot" style="background:${on ? 'var(--green)' : 'var(--amber)'}"></span><span class="grow">${on ? (st.provider === 'Groq + Gemini' ? 'Smart AI is on: Gemini watches the clips, Groq plans and writes' : `Smart AI is on (${esc(st.provider)} only)`) : 'Built-in editor. Simple requests only until the free AI keys are added.'}</span>${on && st.provider === 'Groq + Gemini' ? '' : `<button class="btn xs" data-kh>${on ? 'Add the other key' : 'How to turn on'}</button>`}</div>`;
     const kh = $('[data-kh]', box); if (kh) kh.onclick = keyHelp;
   }
   function keyHelp() {
-    say('To turn on the smart AI, someone 18 or older makes a free key and adds it to your Supabase. It takes about five minutes and costs nothing.\nGroq (my pick for privacy): sign in at console.groq.com, open API Keys and create one. In Supabase, open the legacy-crm project, then Edge Functions, then Secrets, and add it with the name GROQ_API_KEY.\nGemini works too: make a key at aistudio.google.com and save it as GEMINI_API_KEY. On Gemini\'s free plan, Google can use what you send to improve its models, so it sees athlete info.\nThe key stays hidden in Supabase. Nobody using the Studio can see it, and I never need it.', [], [['manual', 'Keep editing in Manual mode']]);
+    say('The smart AI uses two free services, each for what it does best. Someone 18 or older makes the keys and adds them to your Supabase, about five minutes each, at no cost.\nGroq does the thinking: it plans the edit, writes the text and captions, and handles athlete names and details, since it doesn\'t keep what you send. Sign in at console.groq.com, open API Keys and create one. In Supabase, open the legacy-crm project, then Edge Functions, then Secrets, and save it with the name GROQ_API_KEY.\nGemini watches the footage: it finds the best moments and only ever sees frames from your clips, never names or athlete info. Make a key at aistudio.google.com and save it in the same place with the name GEMINI_API_KEY. On Gemini\'s free plan, Google can use what you send to improve its models, which is why it only gets the clips.\nEither key works alone, but with only the Gemini key, Gemini also gets athlete details, so add Groq first. The Studio starts using a key as soon as it\'s saved. The keys stay hidden in Supabase, so nobody using the Studio can see them.', [], [['manual', 'Keep editing in Manual mode']]);
   }
 
   /* ---------- the main loop ---------- */
@@ -124,7 +124,7 @@ export function aiView(el, E) {
         let i = 0; for (const r of recs) { i++; tstat(`${r.kind === 'video' ? 'Watching' : 'Listening to'} ${r.name} (${i} of ${recs.length})`); await analyzeAsset(r.id, D.assets, { onProgress: p => tstat(`Watching ${r.name} · ${Math.round(p * 100)}%`) }).catch(e => console.warn(e)); }
         if (st?.provider) {
           const need = Object.values(D.assets).filter(r => r.kind === 'video' && !r.look && r._kf?.length);
-          if (need.length) { tstat('Looking at your clips'); const res = await ai({ mode: 'look', clips: need.slice(0, 8).map(r => ({ id: r.id, name: r.name, frames: r._kf.slice(0, 3).map(k => k.src) })) }); for (const [id, look] of Object.entries(res?.looks || {})) if (D.assets[id]) D.assets[id].look = String(look).slice(0, 300); }
+          if (need.length) { tstat('Looking at your clips'); const res = await ai({ mode: 'look', clips: need.slice(0, 8).map(r => ({ id: r.id, frames: r._kf.slice(0, 4).map(k => k.src) })) }); for (const [id, look] of Object.entries(res?.looks || {})) if (D.assets[id]) D.assets[id].look = String(look).slice(0, 300); }
         }
       }
       let result;

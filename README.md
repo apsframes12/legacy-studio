@@ -5,7 +5,7 @@ Legacy Studio makes sports graphics, carousels, short videos and long videos for
 - **Live:** `apsframes12.github.io/legacy-studio/` (same address as Legacy ARM and ProgramFit, so one sign-in opens all three).
 - **App:** plain HTML, CSS and JavaScript, no build step. GitHub Pages serves it as is.
 - **Data:** the Legacy ARM Supabase project (`legacy-crm`). Studio tables: `studio_presets`, `studio_refs`, `studio_projects`, private storage bucket `studio`. Setup SQL in `supabase/migration-studio.sql` (already applied).
-- **AI:** Supabase Edge Function `studio-ai` (code in `supabase/functions/studio-ai`). It uses a free Groq key (`GROQ_API_KEY`) or a free Gemini key (`GEMINI_API_KEY`) saved as Edge Function secrets. Without a key, AI mode uses the built-in editor.
+- **AI:** Supabase Edge Function `studio-ai` (code in `supabase/functions/studio-ai`), with two free services saved as Edge Function secrets. Gemini (`GEMINI_API_KEY`) watches the footage and only gets video frames. Groq (`GROQ_API_KEY`) plans edits, writes text and captions, and handles athlete details. Either works alone; with neither, AI mode uses the built-in editor.
 
 ## Two ways to work
 

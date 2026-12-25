@@ -1,6 +1,8 @@
 // Legacy Studio AI: the creative director behind AI mode.
-// Uses a free Groq key (secret GROQ_API_KEY) or a free Gemini key (secret GEMINI_API_KEY), whichever is set.
-// Only signed-in team members (admin, agent, intern) can call it. The key never leaves Supabase.
+// Two free AI services, each doing what it's best at:
+// - Gemini (secret GEMINI_API_KEY) watches footage: it only ever gets video frames, never athlete names or details.
+// - Groq (secret GROQ_API_KEY) plans the edit, writes text and captions, and handles anything with athlete info.
+// Either one works alone if only its key is set. Only signed-in team members can call this. Keys never leave Supabase.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const cors = {
@@ -66,9 +68,9 @@ Deno.serve(async (req) => {
     const ok = await sb.rpc('is_team_member');
     if (ok.error || ok.data !== true) return json({ error: 'not_team' }, 403);
     const GROQ = Deno.env.get('GROQ_API_KEY'), GEM = Deno.env.get('GEMINI_API_KEY');
-    const provider = GROQ ? 'Groq' : GEM ? 'Gemini' : null;
+    const provider = GROQ && GEM ? 'Groq + Gemini' : GROQ ? 'Groq' : GEM ? 'Gemini' : null;
     const body = await req.json();
-    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT : GEMINI } : { error: 'no_key' });
+    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT : GEMINI, vision: GEM ? 'Gemini' : 'Groq', thinking: GROQ ? 'Groq' : 'Gemini' } : { error: 'no_key' });
     if (!provider) return json({ error: 'no_key' });
 
     if (body.mode === 'look') {
@@ -76,16 +78,17 @@ Deno.serve(async (req) => {
       const looks: Record<string, string> = {};
       const ask = 'Describe what this sports clip shows in one short sentence: the action, the setting, and anything notable (like a catch, a sprint, a lift, a celebration, someone talking to the camera). No intro words.';
       for (const c of (body.clips || []).slice(0, 8)) {
-        const frames = (c.frames || []).slice(0, 3);
+        const frames = (c.frames || []).slice(0, GEM ? 4 : 3);
         if (!frames.length) continue;
         try {
-          const text = GROQ
-            ? await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false)
-            : await gemini(GEM!, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false);
+          // footage goes to Gemini when it's set up (frames only, no names); Groq's vision model is the backup
+          const text = GEM
+            ? await gemini(GEM, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false)
+            : await groq(GROQ!, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false);
           looks[c.id] = text.trim().slice(0, 300);
         } catch (e) { looks[c.id] = ''; console.log('look failed', String(e)); }
       }
-      return json({ looks });
+      return json({ looks, by: GEM ? 'Gemini' : 'Groq' });
     }
 
     if (body.mode === 'describe_ref') {
