@@ -14,6 +14,7 @@ export const FILTERS = {
   turf: { label: 'Turf (bright, punchy)', f: 'contrast(1.08) saturate(1.3) brightness(1.01)', tint: ['#ffb347', 0.05] },
   crisp: { label: 'Crisp', f: 'contrast(1.16) saturate(1.22) brightness(1.02)', tint: ['#3da9ff', 0.04] },
   warmpop: { label: 'Warm pop', f: 'contrast(1.1) saturate(1.3) sepia(.08) brightness(1.03)', vignette: 0.18 },
+  cine: { label: 'Cinematic game', f: 'contrast(1.12) saturate(.9) brightness(.97)', tint: ['#0f6c74', 0.09], vignette: 0.4 },
   vhs: { label: 'VHS', f: 'saturate(1.45) contrast(1.12)', rgb: 4, scan: true, grain: 0.1 }
 };
 export const TRANSITIONS = {

@@ -554,10 +554,59 @@ export const TEMPLATES = [
       lines.forEach((l, i) => {
         const ly = -bh / 2 + i * lh + lh / 2, lx = look === 'tag' ? W * 0.08 : 0;
         if (look === 'outline' || look === 'tag') { ctx.lineJoin = 'round'; ctx.lineWidth = px * 0.16; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(l, lx, ly); }
-        ctx.fillStyle = look === 'whitebox' ? '#0b0b0c' : look === 'brandbox' ? (lum(acc) > 0.75 ? '#0b0b0c' : acc) : '#ffffff';
+        ctx.fillStyle = look === 'whitebox' ? '#0b0b0c' : look === 'brandbox' ? (lum(acc) > 0.5 ? '#0b0b0c' : acc) : '#ffffff';
         ctx.fillText(l, lx, ly);
       });
       setSpacing(ctx, 0); ctx.restore();
+    }
+  },
+  {
+    // newspaper-style headline card (the "Generational" insert in Avy's mixtape reference)
+    id: 'headline', name: 'Headline card (newspaper)', group: 'overlay', card: true,
+    fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'word', label: 'Big word (optional)', type: 'text' }, { id: 'line', label: 'Small line', type: 'text' }],
+    sample: { name: 'Jordan Vale', word: '', line: 'WR · Texas Tech' },
+    draw(ctx, W, H, d, s, t) {
+      const u = Math.min(W, H) / 1080, a = anim(s, t), acc = s.accent || '#ffd60a';
+      ctx.fillStyle = '#ece8df'; ctx.fillRect(0, 0, W, H);
+      // faint columns of print
+      ctx.save(); ctx.globalAlpha = 0.12; ctx.fillStyle = '#111';
+      for (let y = 60 * u; y < H; y += 22 * u) for (let x = 40 * u; x < W - 40 * u; x += (W - 80 * u) / 3) ctx.fillRect(x, y, (W - 80 * u) / 3 - 24 * u - ((y * 7) % 90) * u, 8 * u);
+      ctx.restore(); grain(ctx, W, H, 0.12);
+      const zoom = a.still ? 1 : 1.08 - 0.08 * a.p(0, 1.6);
+      ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H / 2);
+      const nm = String(d.name || 'Name'), big = UP(d.word || nm.split(' ').slice(-1)[0]);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      const bpx = fitPx(ctx, big, q => `400 ${Math.round(q)}px Anton,Impact,sans-serif`, W * 0.92, 300 * u);
+      ctx.font = `400 ${Math.round(bpx)}px Anton,Impact,sans-serif`; ctx.fillStyle = '#111'; ctx.fillText(big, W / 2, H * 0.5);
+      // the name in a serif, with a highlighter box
+      const sp = 54 * u; ctx.font = `700 ${Math.round(sp)}px "Instrument Serif",Georgia,serif`;
+      const label = d.word ? nm : UP(d.line || nm), lw = ctx.measureText(label).width, pw = a.p(0.25, 0.4);
+      ctx.fillStyle = hexA(acc, 0.85); ctx.fillRect(W / 2 - lw / 2 - 14 * u, H * 0.5 + 34 * u, (lw + 28 * u) * pw, sp * 1.15);
+      ctx.fillStyle = '#111'; ctx.fillText(label, W / 2, H * 0.5 + 34 * u + sp * 0.9);
+      if (d.word && d.line) { ctx.font = mf(22 * u, 700); setSpacing(ctx, 4 * u); ctx.fillStyle = 'rgba(17,17,17,.7)'; ctx.fillText(UP(d.line), W / 2, H * 0.5 + 34 * u + sp * 2.1); }
+      ctx.restore(); setSpacing(ctx, 0); ctx.textAlign = 'left';
+    }
+  },
+  {
+    // school-color end card that closes a highlight tape
+    id: 'endcard', name: 'End card (school color)', group: 'overlay', card: true,
+    fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'school', label: 'School', type: 'text' }, { id: 'color', label: 'Color', type: 'color', def: '#0b0b0c' }, { id: 'color2', label: 'Second color', type: 'color', def: '#ffffff' }],
+    sample: { name: 'Jordan Vale', school: 'Texas Tech', color: '#CC0000', color2: '#ffffff' },
+    draw(ctx, W, H, d, s, t) {
+      const u = Math.min(W, H) / 1080, a = anim(s, t);
+      const c1 = d.color || '#0b0b0c', c2 = d.color2 && d.color2.toLowerCase() !== c1.toLowerCase() ? d.color2 : '#ffffff';
+      ctx.fillStyle = c1; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = grad(ctx, 0, 0, 0, H, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.35)']]); ctx.fillRect(0, 0, W, H); grain(ctx, W, H, 0.08);
+      const ink = lum(c1) > 0.6 ? '#0b0b0c' : '#ffffff';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      const sc = UP(d.school || 'Legacy'), p1 = a.back(0.05, 0.5);
+      ctx.save(); ctx.translate(W / 2, H * 0.47); ctx.scale(p1, p1);
+      const px = fitPx(ctx, sc, q => `400 ${Math.round(q)}px Anton,Impact,sans-serif`, W * 0.8, 190 * u); ctx.font = `400 ${Math.round(px)}px Anton,Impact,sans-serif`;
+      ctx.fillStyle = ink; ctx.fillText(sc, 0, 0); ctx.restore();
+      ctx.globalAlpha = a.p(0.35, 0.4); ctx.fillStyle = lum(c2) > 0.6 && ink === '#ffffff' ? c2 : ink; ctx.fillRect(W / 2 - 60 * u, H * 0.47 + 34 * u, 120 * u, 6 * u);
+      if (d.name) { ctx.font = sf(800, 40 * u); setSpacing(ctx, 8 * u); ctx.fillStyle = ink; ctx.fillText(UP(d.name), W / 2, H * 0.47 + 110 * u); }
+      ctx.globalAlpha = 1; setSpacing(ctx, 0); ctx.textAlign = 'left';
+      brand(ctx, { ...s, accent: lum(c1) > 0.6 ? '#0b0b0c' : c2 }, W / 2 - 170 * u, H - 120 * u, u, 'left', ink);
     }
   },
   {

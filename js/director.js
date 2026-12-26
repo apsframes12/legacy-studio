@@ -5,11 +5,13 @@ import { TPL, defaults } from './templates.js';
 import { buildTape } from './tape.js';
 import { buildMicd } from './micd.js';
 import { buildTextPost } from './textpost.js';
+import { buildGameHL } from './gamehl.js';
 import { findSchool } from './letter.js';
 import { layout, totalDur, clipDur, FILTERS, TRANSITIONS } from './timeline.js';
 
 /* ---------- recipes: how each kind of sports edit is usually made ---------- */
 export const RECIPES = {
+  gamehl: { noun: 'game highlight tape', label: 'Game highlight tape', target: 40, pace: 'beat', beatsPerCut: 4, trans: ['cut'], filter: 'cine', zoom: 'none', slowmo: true, captions: 'none', music: 1, intro: null, outro: null, shake: false },
   textpost: { noun: 'caption post', label: 'Clips with on-screen text', target: 25, pace: 'medium', trans: ['cut'], filter: 'none', zoom: 'none', slowmo: false, captions: 'none', music: 0.9, intro: null, outro: null, shake: false },
   micd: { noun: "mic'd up video", label: "Mic'd up", target: 35, pace: 'speech', trans: ['cut'], filter: 'crisp', zoom: 'none', slowmo: true, captions: 'none', music: 0.15, intro: null, outro: null, shake: false },
   tape: { noun: 'workout tape', label: 'Workout tape (hype / cinematic)', target: 30, pace: 'beat', beatsPerCut: 2, trans: ['cut'], filter: 'turf', zoom: 'in', slowmo: true, captions: 'none', music: 1, intro: null, outro: null, shake: false },
@@ -62,8 +64,9 @@ export function readRequest(text, ctx = {}) {
   const tplWords = [['letter', /\b(letter|farewell|goodbye|thank you (post|graphic|letter)|portal (announcement|letter))\b/], ['commit', /\b(commit|committed|commitment|signed with|signs with)\b/], ['portal', /\b(portal|transfer)\b/], ['offer', /\b(offer|offered)\b/], ['stats', /\b(stats?|stat line|recap|box score|game recap|yards|yds|touchdowns?)\b/], ['gameday', /\b(game ?day|matchup|kickoff|this friday|tonight)\b/], ['quote', /\b(quote|said)\b/], ['deal', /\b(nil|deal|partner|partnership|sponsor)\b/], ['news', /\b(breaking|news|announce|announcement|headline)\b/], ['list', /\b(top \d|list|ranking|best games)\b/], ['contact', /\b(contact|represented)\b/]];
   plan.template = (tplWords.find(([, re]) => has(s, re)) || [])[0] || null;
   // video recipe
-  const recWords = [['textpost', /\b(text post|caption post|captions? (all|the whole|throughout|on the whole)|text (all the way|the whole|throughout|on screen)|on-?screen (text|caption)|text overlay|hook text|with a caption)\b/], ['micd', /\b(mic'?d[- ]?up|micd|mic[- ]up|miked up|wired up|mic'?d)\b/], ['tape', /\b(tape|workout|training|gym|lift|lifting|weights|grind|off-?season|drills?|speed work|field work|conditioning)\b/], ['workout', /\b(practice)\b/], ['interview', /\b(interview|talking|podcast|presser|press conference|q&a|speech|explains)\b/], ['gameday', /\b(game ?day|hype the game|promo)\b/], ['commit', /\b(commit|committed|commitment) (video|reel|edit)\b/], ['hype', /\b(hype|aggressive|intense|crazy)\b/], ['cinematic', /\b(cinematic|movie|film look|moody)\b/], ['recap', /\b(recap|vlog|day in the life|behind the scenes|bts|long ?form|documentary)\b/], ['highlight', /\b(highlights?|mixtape|film|plays|reel)\b/]];
+  const recWords = [['gamehl', /\b(game (highlights?|tape|film|reel)|highlight tape|season (highlights?|tape|reel)|game ?day highlights?|game footage|mixtape|plays from)\b/], ['textpost', /\b(text post|caption post|captions? (all|the whole|throughout|on the whole)|text (all the way|the whole|throughout|on screen)|on-?screen (text|caption)|text overlay|hook text|with a caption)\b/], ['micd', /\b(mic'?d[- ]?up|micd|mic[- ]up|miked up|wired up|mic'?d)\b/], ['tape', /\b(tape|workout|training|gym|lift|lifting|weights|grind|off-?season|drills?|speed work|field work|conditioning)\b/], ['workout', /\b(practice)\b/], ['interview', /\b(interview|talking|podcast|presser|press conference|q&a|speech|explains)\b/], ['gameday', /\b(game ?day|hype the game|promo)\b/], ['commit', /\b(commit|committed|commitment) (video|reel|edit)\b/], ['hype', /\b(hype|aggressive|intense|crazy)\b/], ['cinematic', /\b(cinematic|movie|film look|moody)\b/], ['recap', /\b(recap|vlog|day in the life|behind the scenes|bts|long ?form|documentary)\b/], ['highlight', /\b(highlights?|mixtape|film|plays|reel)\b/]];
   plan.recipe = (recWords.find(([, re]) => has(s, re)) || [])[0] || (plan.kind === 'long' ? 'recap' : 'highlight');
+  if (plan.recipe === 'gamehl' && has(s, /\b(workout|training|drills?|gym|lift)\b/)) plan.recipe = 'tape';
   if (has(s, /\b(remove|cut|take out)\b.*\b(silence|pauses|dead air|ums?)\b/)) plan.removeSilence = true;
   if (has(s, /\b(captions?|subtitles?|subs)\b/)) plan.captions = has(s, /\bpop|word by word|tiktok style\b/) ? 'pop' : has(s, /\bkaraoke|highlight(ed)? words?\b/) ? 'karaoke' : has(s, /\bbold|yellow|mrbeast\b/) ? 'bold' : has(s, /\bbox/) ? 'box' : 'clean';
   if (has(s, /\bno (captions?|subtitles?)\b/)) plan.captions = 'none';
@@ -194,7 +197,9 @@ export function buildVideo(project, plan, manifest) {
   const team = findSchool(ath?.school?.name || ath?.school?.short_name || '');
   const teamAccent = team ? ([team.c2, team.c1].find(c => c && c.toUpperCase() !== '#FFFFFF') || team.c1) : null;
   const tpost = !tape && !micd && plan.recipe === 'textpost' && clips.length ? buildTextPost(v, { clips, music, opt, plan, ath, athName: ath ? athleteName(ath) : '', accent: plan.style?.accent || teamAccent || v.style?.accent }) : null;
-  if (tpost) { plan.textStyleUsed = tpost.style.id; }
+  const ghl = !tape && !micd && !tpost && plan.recipe === 'gamehl' && clips.length ? buildGameHL(v, { clips, music, opt, plan, ath, athName: ath ? athleteName(ath) : '', team }) : null;
+  if (ghl) { v.beats = beats ? beats.map(b => +(b - ghl.musicIn).toFixed(3)).filter(b => b >= 0) : null; plan.gameStyleUsed = ghl.style.id; }
+  else if (tpost) { plan.textStyleUsed = tpost.style.id; }
   else if (micd) { plan.micdStyleUsed = micd.style.id; plan.micdModeUsed = micd.mode; }
   else if (tape) { v.beats = beats ? beats.map(b => +(b - tape.musicIn).toFixed(3)).filter(b => b >= 0) : null; plan.tapeStyleUsed = tape.style.id; }
   else if (explicit) {
@@ -254,14 +259,14 @@ export function buildVideo(project, plan, manifest) {
   // music
   const total = totalDur(v);
   const mv = plan.music_volume ?? (micd ? micd.musicVolume : opt.music);
-  if (music && mv > 0) v.audio.push({ id: uid(), asset: music.id, start: 0, in: tape ? tape.musicIn : (plan.music_in ?? firstStrongBeat(music)), volume: Math.min(1, mv), fadeOut: 1.2, duck: vids.some(c => c.speech), end: total });
+  if (music && mv > 0) v.audio.push({ id: uid(), asset: music.id, start: 0, in: tape ? tape.musicIn : ghl ? ghl.musicIn : (plan.music_in ?? firstStrongBeat(music)), volume: Math.min(1, mv), fadeOut: 1.2, duck: vids.some(c => c.speech), end: total });
   // captions
   let cap = plan.captions ?? opt.captions;
   if (micd && cap && cap !== 'none' && (cap === 'clean' || !plan.captions)) cap = 'chunk';
   if (tpost && !/subtitle|word by word/i.test(plan._text || '')) cap = 'none'; // the on-screen text is the caption // mic'd up captions only when asked, in the short bold style
   v.captions = { ...(v.captions || {}), style: cap && cap !== 'none' ? cap : (v.captions?.style || 'clean'), on: !!(cap && cap !== 'none') };
   v.captions.words = v.captions.words || [];
-  return { needsCaptions: v.captions.on && vids.some(c => c.speech), clips: clips.length, music: !!music, total, tape: tape?.style.label || null, textpost: tpost ? `${tpost.style.label}${tpost.lines > 1 ? `, ${tpost.lines} lines of text` : ''}` : null, micd: micd ? `${micd.style.label}, ${micd.mode === 'talk' ? 'keeping what the player says' : 'effort sounds only'}` : null };
+  return { needsCaptions: v.captions.on && vids.some(c => c.speech), clips: clips.length, music: !!music, total, tape: tape?.style.label || null, gamehl: ghl ? `${ghl.style.label}, ${ghl.plays} plays, best one last` : null, textpost: tpost ? `${tpost.style.label}${tpost.lines > 1 ? `, ${tpost.lines} lines of text` : ''}` : null, micd: micd ? `${micd.style.label}, ${micd.mode === 'talk' ? 'keeping what the player says' : 'effort sounds only'}` : null };
 }
 function firstStrongBeat(music) { const d = music?.an?.downbeats; return d?.length ? Math.max(0, d[0] - 0.02) : 0; }
 

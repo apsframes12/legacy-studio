@@ -27,7 +27,7 @@ export function nextTapeStyle(force = false) {
 function rng(seed) { let a = 0; for (const c of String(seed)) a = Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 // The drop: the first place the song gets loud after a quieter start. loud = 0..100 every 0.25 s.
-function findDrop(an) {
+export function findDrop(an) {
   const L = an?.loud || [], step = 0.25;
   if (L.length < 12) return 0;
   const avg = (a, b) => { let s = 0, n = 0; for (let i = Math.max(0, a); i < Math.min(L.length, b); i++) { s += L[i]; n++; } return n ? s / n : 0; };
