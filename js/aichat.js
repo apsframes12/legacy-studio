@@ -11,6 +11,8 @@ import { TPL, GRAPHIC_TEMPLATES, SIZES, drawSlide, defaults, TEMPLATES } from '.
 const noRotation = d => Object.fromEntries(Object.entries(d || {}).filter(([k, v]) => !['layout', 'seed', 'words', 'pair'].includes(k) && v !== '' && v != null));
 import { analyzeAsset, describe } from './analyze.js';
 import { readRequest, readEdit, buildVideo, applyOps, graphicData, RECIPES } from './director.js';
+import { matchStyle, styleList, STYLE_KEYWORDS } from './styles.js';
+const STYLE_NAME = Object.fromEntries(STYLE_KEYWORDS.map(k => [k.id, k.label.split(' (')[0]]));
 import { Player } from './video.js';
 import { totalDur, layout, FILTERS, TRANSITIONS, CAPTION_STYLES } from './timeline.js';
 import { autoCaptions } from './captions.js';
@@ -71,7 +73,7 @@ export function aiView(el, E) {
   /* ---------- chat rendering ---------- */
   const msgs = $('[data-msgs]', el);
   function renderMsgs() {
-    msgs.innerHTML = (D.chat.length ? '' : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub"><p><b>What should we make?</b></p><p style="color:var(--mute)">${vid ? 'Add your clips (and a song if you want it cut to the beat), then tell me the kind of edit. I watch the footage for the best moments, cut it, add the look, text, transitions and captions. You can fix anything after in Timeline mode.' : 'Tell me the post: who it\'s for, what happened, and the vibe. I pick the template, fill it in from Legacy ARM and style it. Switch to Manual mode to fine-tune.'}</p></div></div>`) +
+    msgs.innerHTML = (D.chat.length ? '' : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub"><p><b>What should we make?</b></p><p style="color:var(--mute)">${vid ? 'Add your clips (and a song if you want it cut to the beat), then tell me the kind of edit. I watch the footage for the best moments, cut it, add the look, text, transitions and captions. You can fix anything after in Timeline mode.' : 'Tell me the post: who it\'s for, what happened, and the vibe. I pick the template, fill it in from Legacy ARM and style it. Switch to Manual mode to fine-tune.'}</p><p style="color:var(--mute)">Name a style to get it, like ${vid ? '"cinematic style", "audio mic\'d up style" or "captions throughout style"' : '"portal letter style", "stat graphic style" or "height lineup style"'}.</p><div class="acts"><button class="btn sm" data-act="styles">See all style keywords</button></div></div></div>`) +
       D.chat.map(m => m.role === 'user' ? `<div class="msg me">${esc(m.text)}</div>` : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub">${m.text.split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}${m.steps?.length ? `<div class="steps">${m.steps.map(s => `<span>✓ ${esc(s)}</span>`).join('')}</div>` : ''}${m.acts ? `<div class="acts">${m.acts.map(a => `<button class="btn xs" data-act="${a[0]}">${esc(a[1])}</button>`).join('')}</div>` : ''}</div></div>`).join('');
     msgs.scrollTop = msgs.scrollHeight;
     $$('[data-act]', msgs).forEach(b => b.onclick = () => act(b.dataset.act));
@@ -84,6 +86,11 @@ export function aiView(el, E) {
     else if (a === 'play') { player?.seek(0); player?.play(); }
     else if (a === 'captions') runCaptions();
     else if (a === 'keyhelp') keyHelp();
+    else if (a === 'styles') showStyles();
+  }
+  function showStyles() {
+    const mine = styleList(vid ? 'video' : 'graphic'), other = styleList(vid ? 'graphic' : 'video');
+    say(`Say one of these in your request and I'll make that style. Small typos are fine, and the look still changes a little each time so posts don't repeat.\n${mine.join('\n')}\n${vid ? 'For graphics (start a graphic project): ' : 'For videos (start a video project): '}${other.map(x => x.split(':')[0]).join(', ')}.`, [], [['manual', vid ? 'Open Timeline' : 'Open Manual mode']]);
   }
   function say(text, steps, acts) { D.chat.push({ role: 'ai', text, steps, acts, at: Date.now() }); renderMsgs(); E.dirty(); }
   function typing(on) { let t = $('.typing', msgs); if (on && !t) { msgs.insertAdjacentHTML('beforeend', `<div class="msg ai typing-wrap"><span class="aimark">${ICON.spark}</span><div class="bub"><div class="typing"><i></i><i></i><i></i></div><span class="mono" data-tstat></span></div></div>`); msgs.scrollTop = msgs.scrollHeight; } if (!on) $('.typing-wrap', msgs)?.remove(); }
@@ -126,8 +133,10 @@ export function aiView(el, E) {
   /* ---------- the main loop ---------- */
   async function send(text) {
     text = String(text || '').trim(); if (!text) return;
+    if (/^(what |which |show |list |see )?(all )?(the )?(styles?|style keywords?|keywords?|style list)( (are there|can i (use|say)|do you know))?\??$/i.test(text)) { D.chat.push({ role: 'user', text, at: Date.now() }); $('[data-in]', el).value = ''; showStyles(); return; }
     D.chat.push({ role: 'user', text, at: Date.now() }); renderMsgs(); typing(true);
     $('[data-in]', el).value = '';
+    const named = matchStyle(text, vid ? 'video' : 'graphic');
     try {
       const st = await aiStatus();
       await autoMedia(text).catch(e => console.warn('vault media', e));
@@ -141,8 +150,14 @@ export function aiView(el, E) {
         }
       }
       let result;
-      if (st?.provider) { tstat('Planning the edit'); result = await askModel(text); if (result?.error) { console.warn('AI error', result.error); result = null; } }
+      if (st?.provider) { tstat('Planning the edit'); result = await askModel(text, named); if (result?.error) { console.warn('AI error', result.error); result = null; } }
       if (!result) result = localBrain(text);
+      // a style the person named by keyword always wins over the AI's own pick (the look inside it still rotates)
+      if (named && result?.plan) {
+        const pl = result.plan, v = pl.video || pl, set = named.set;
+        if (named.kind === 'video' && vid) { for (const k of ['recipe', 'micdMode', 'micdStyle', 'textStyle', 'gameStyle', 'tapeStyle', 'captions']) if (set[k] != null && !(k === 'captions' && /\bcaptions?\b/i.test(text) && !/throughout|whole|all the way/i.test(text))) v[k] = set[k]; delete v.segments; v.styleKeyword = named.id; }
+        if (named.kind === 'graphic' && !vid) { pl.template = set.template; if (pl.graphic) pl.graphic.template = set.template; if (set.layout) pl.graphicLayout = set.layout; if (set.client != null) pl.client = set.client; pl.styleKeyword = named.id; }
+      }
       typing(false);
       await apply(result, text);
     } catch (e) { console.error(e); typing(false); say('Something went wrong on my side: ' + (e.message || e) + '. Your project is safe. Try again, or switch to Manual mode.'); }
@@ -165,7 +180,7 @@ export function aiView(el, E) {
     const v = files.filter(f => /^video/.test(f.type)).length, ph = files.length - v;
     D._autoNote = `Used ${[v && `${v} clip${v > 1 ? 's' : ''}`, ph && `${ph} photo${ph > 1 ? 's' : ''}`].filter(Boolean).join(' and ')} of ${athleteName(ath)} from Legacy ARM`;
   }
-  async function askModel(text) {
+  async function askModel(text, named) {
     const ath = state.athletes.find(a => a.id === P.athlete_id);
     const refs = await loadRefs().catch(() => []);
     const clips = Object.values(D.assets).filter(r => r.kind !== 'file').sort((a, b) => (a.added || 0) - (b.added || 0));
@@ -179,7 +194,9 @@ export function aiView(el, E) {
       references: refs.slice(0, 30).map(r => ({ type: r.post_type, title: r.title, notes: r.notes, look: r.ai_notes, colors: r.palette })),
       templates: (vid ? TEMPLATES : GRAPHIC_TEMPLATES).map(t => ({ id: t.id, name: t.name, group: t.group, fields: t.fields.map(f => f.id) })),
       options: { recipes: Object.keys(RECIPES), filters: Object.keys(FILTERS), transitions: Object.keys(TRANSITIONS), captions: Object.keys(CAPTION_STYLES) },
-      history: D.chat.slice(-12, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text }))
+      history: D.chat.slice(-12, -1).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })),
+      styles: styleList(vid ? 'video' : 'graphic'),
+      named_style: named ? { id: named.id, style: named.label, use: named.set } : null
     };
     return ai(body);
   }
@@ -227,6 +244,7 @@ export function aiView(el, E) {
       if (D.text.length) steps.push(`${D.text.length} text callout${D.text.length > 1 ? 's' : ''}`);
       if (!b.music) steps.push('No song added, so cuts follow the action instead of a beat');
       if (b.needsCaptions) { steps.push('Writing captions'); renderMsgs(); await runCaptions(true).then(n => { steps[steps.length - 1] = n ? `Captions: ${n} words, ${CAPTION_STYLES[D.captions.style].toLowerCase()} style` : 'No clear talking found for captions'; }).catch(() => { steps[steps.length - 1] = 'Captions need the speech model, which didn\'t load. Use "Type the words" in Manual mode.'; }); }
+      if (v.styleKeyword) steps.unshift('Style you asked for: ' + (STYLE_NAME[v.styleKeyword] || v.styleKeyword));
       if (!reply) reply = res.local ? `Here's your ${R.noun}. Press play. Tell me what to change, like "faster", "black and white" or "add text "Day 1"", or fix it by hand in Timeline mode.` : 'Done. Press play and tell me what to change.';
       player.seek(0); setTimeout(() => player.play(), 300);
     } else if (plan && !vid) {
@@ -241,6 +259,8 @@ export function aiView(el, E) {
         const tid = plan.graphic?.template || plan.template || D.slides[0].template;
         D.slides[0] = { ...D.slides[0], template: TPL[tid] ? tid : D.slides[0].template, data: { ...graphicData(TPL[tid] ? tid : D.slides[0].template, plan, ath), ...noRotation(plan.graphic?.data), ...(keepPhoto ? { photo: keepPhoto } : {}) } };
       }
+      if (plan.graphicLayout && D.slides[0]) D.slides[0].data.layout = plan.graphicLayout;
+      if (plan.client != null && D.slides[0]) D.slides[0].data.client = !!plan.client;
       // use an attached photo if the slides have none
       const photo = Object.values(D.assets).filter(r => r.kind === 'image').sort((a, b) => (b.added || 0) - (a.added || 0))[0];
       if (photo) for (const s of D.slides) if (TPL[s.template].fields.some(f => f.id === 'photo') && !s.data.photo) s.data.photo = photo.id;

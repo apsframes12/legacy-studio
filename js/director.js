@@ -3,6 +3,7 @@
 import { uid, state, athleteFields, athleteName } from './store.js';
 import { TPL, defaults } from './templates.js';
 import { buildTape } from './tape.js';
+import { matchStyle } from './styles.js';
 import { buildMicd } from './micd.js';
 import { buildTextPost } from './textpost.js';
 import { buildGameHL } from './gamehl.js';
@@ -28,6 +29,7 @@ export const RECIPES = {
 /* ---------- reading a request without an AI model ---------- */
 const COLORS = { red: '#ff3b30', orange: '#ff7a1a', yellow: '#ffd60a', gold: '#f2c14e', green: '#30d158', lime: '#c8ff3d', teal: '#00e0b8', blue: '#3d8bff', navy: '#1d3fbb', purple: '#b26bff', pink: '#ff3d7f', white: '#ffffff', maroon: '#8b1d2c', crimson: '#c8102e' };
 const has = (s, re) => re.test(s);
+const readCap = s => /\bpop|word by word|tiktok style\b/.test(s) ? 'pop' : /\bkaraoke|highlight(ed)? words?\b/.test(s) ? 'karaoke' : /\bbold|yellow|mrbeast\b/.test(s) ? 'bold' : /\bbox/.test(s) ? 'box' : 'chunk';
 export function readRequest(text, ctx = {}) {
   const s = ' ' + String(text || '').toLowerCase() + ' ';
   const plan = { style: {}, notes: [] };
@@ -67,9 +69,17 @@ export function readRequest(text, ctx = {}) {
   const recWords = [['gamehl', /\b(game (highlights?|tape|film|reel)|highlight tape|season (highlights?|tape|reel)|game ?day highlights?|game footage|mixtape|plays from)\b/], ['textpost', /\b(text post|caption post|captions? (all|the whole|throughout|on the whole)|text (all the way|the whole|throughout|on screen)|on-?screen (text|caption)|text overlay|hook text|with a caption)\b/], ['micd', /\b(mic'?d[- ]?up|micd|mic[- ]up|miked up|wired up|mic'?d)\b/], ['tape', /\b(tape|workout|training|gym|lift|lifting|weights|grind|off-?season|drills?|speed work|field work|conditioning)\b/], ['workout', /\b(practice)\b/], ['interview', /\b(interview|talking|podcast|presser|press conference|q&a|speech|explains)\b/], ['gameday', /\b(game ?day|hype the game|promo)\b/], ['commit', /\b(commit|committed|commitment) (video|reel|edit)\b/], ['hype', /\b(hype|aggressive|intense|crazy)\b/], ['cinematic', /\b(cinematic|movie|film look|moody)\b/], ['recap', /\b(recap|vlog|day in the life|behind the scenes|bts|long ?form|documentary)\b/], ['highlight', /\b(highlights?|mixtape|film|plays|reel)\b/]];
   plan.recipe = (recWords.find(([, re]) => has(s, re)) || [])[0] || (plan.kind === 'long' ? 'recap' : 'highlight');
   if (plan.recipe === 'gamehl' && has(s, /\b(workout|training|drills?|gym|lift)\b/)) plan.recipe = 'tape';
+  // a style named by keyword (see styles.js) wins over the guesses above
+  const named = matchStyle(text, ctx.kind && /video|short|long/.test(ctx.kind) ? 'video' : ctx.kind ? 'graphic' : null);
+  if (named) {
+    plan.styleKeyword = named.id;
+    if (named.kind === 'video') { const keepCap = plan.captions && plan.captions !== 'none' && !has(s, /throughout|whole|all the way/); Object.assign(plan, named.set); if (keepCap) plan.captions = keepCap === true ? 'clean' : (readCap(s)); delete plan.segments; if (plan.kind === 'graphic' || plan.kind === 'carousel') plan.kind = 'short'; }
+    else { plan.template = named.set.template; if (named.set.layout) plan.graphicLayout = named.set.layout; if (named.set.client != null) plan.client = named.set.client; if (plan.kind !== 'carousel') plan.kind = 'graphic'; }
+  }
   if (has(s, /\b(remove|cut|take out)\b.*\b(silence|pauses|dead air|ums?)\b/)) plan.removeSilence = true;
   if (has(s, /\b(captions?|subtitles?|subs)\b/)) plan.captions = has(s, /\bpop|word by word|tiktok style\b/) ? 'pop' : has(s, /\bkaraoke|highlight(ed)? words?\b/) ? 'karaoke' : has(s, /\bbold|yellow|mrbeast\b/) ? 'bold' : has(s, /\bbox/) ? 'box' : 'clean';
   if (has(s, /\bno (captions?|subtitles?)\b/)) plan.captions = 'none';
+  if (plan.recipe === 'textpost' && plan.styleKeyword) plan.captions = 'none'; // its text is the on-screen line, not speech captions
   if (has(s, /\b(slow ?mo|slow motion)\b/)) plan.slowmo = true;
   if (has(s, /\b(no talking|not talking|no words|effort|just (the )?sounds?|grunts?|breathing)\b/)) plan.micdMode = 'effort';
   else if (has(s, /\b(talking|talks|saying|says|what he says|what she says|conversation)\b/)) plan.micdMode = 'talk';
