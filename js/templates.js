@@ -2,6 +2,8 @@
 // Every template draws onto a canvas at any size, and takes a time `t` (seconds) so the same design
 // works as a still (t = null, everything in place) or as an animated card or overlay in a video.
 
+import { LETTER } from './letter.js';
+
 export const SIZES = { '4x5': [1080, 1350], '1x1': [1080, 1080], '9x16': [1080, 1920], '16x9': [1920, 1080] };
 export const SIZE_LABEL = { '4x5': 'Feed 4:5', '1x1': 'Square', '9x16': 'Story / Reel 9:16', '16x9': 'YouTube 16:9' };
 
@@ -26,7 +28,8 @@ const disp = (s, txt) => isSerif(s) ? String(txt ?? '') : UP(txt);
 
 export async function loadFonts() {
   const list = ['400 40px Anton', 'italic 900 40px "Barlow Condensed"', '900 40px "Barlow Condensed"', '800 40px "Barlow Condensed"', '400 40px "Bebas Neue"', '700 40px Oswald', '400 40px "Archivo Black"',
-    'italic 400 40px "Instrument Serif"', '400 40px "Instrument Serif"', '800 40px "Inter Tight"', '700 40px "Inter Tight"', '600 40px "Inter Tight"', '500 40px "JetBrains Mono"', '700 40px "JetBrains Mono"'];
+    'italic 400 40px "Instrument Serif"', '400 40px "Instrument Serif"', '800 40px "Inter Tight"', '700 40px "Inter Tight"', '600 40px "Inter Tight"', '500 40px "JetBrains Mono"', '700 40px "JetBrains Mono"',
+    '400 40px "Courier Prime"', '700 40px "Courier Prime"', '400 40px "Mrs Saint Delafield"', '400 40px Allura', '400 40px "Herr Von Muellerhoff"', '400 40px "Monsieur La Doulaise"', '500 40px Oswald', '600 40px "Barlow Condensed"', '500 40px "Inter Tight"'];
   try { await Promise.all(list.map(f => document.fonts.load(f, 'AZaz09'))); } catch { /* fonts are best effort */ }
 }
 
@@ -247,6 +250,7 @@ export const TEMPLATES = [
       brand(ctx, { ...s, accent: onAccent(s.accent) === '#ffffff' ? '#0b0b0c' : '#ffffff' }, W - m, H - foot / 2, u, 'right', onAccent(s.accent));
     }
   },
+  LETTER,
   {
     id: 'offer', name: 'Offer received', group: 'graphic',
     fields: [PHOTO, ...NAMEF, { id: 'kicker', label: 'Kicker', type: 'text', def: 'Blessed to receive an offer from' }, { id: 'school', label: 'School', type: 'text' }, { id: 'logo', label: 'School logo', type: 'image' }, { id: 'offerNo', label: 'Offer number', type: 'text' }, ...DETAIL],
@@ -566,9 +570,10 @@ export const TPL = Object.fromEntries(TEMPLATES.map(t => [t.id, t]));
 export const GRAPHIC_TEMPLATES = TEMPLATES.filter(t => t.group === 'graphic');
 export const OVERLAY_TEMPLATES = TEMPLATES.filter(t => t.group === 'overlay');
 
-export function defaults(tid) {
+export function defaults(tid, rotate = true) {
   const t = TPL[tid]; const d = {};
   for (const f of t?.fields || []) if (f.def !== undefined) d[f.id] = f.def;
+  if (rotate && t?.init) Object.assign(d, t.init());   // e.g. the portal letter picks its next layout in the rotation
   return d;
 }
 

@@ -141,7 +141,7 @@ async function pProjects(el) {
 }
 
 /* ---------- References ---------- */
-const POST_TYPES = [['general', 'General'], ['commit', 'Commitment'], ['portal', 'Portal'], ['offer', 'Offer'], ['stats', 'Game stats'], ['gameday', 'Gameday'], ['quote', 'Quote'], ['deal', 'NIL deal'], ['news', 'News'], ['highlight', 'Highlight reel'], ['workout', 'Workout'], ['hype', 'Hype edit'], ['interview', 'Interview'], ['recap', 'Recap'], ['carousel', 'Carousel']];
+const POST_TYPES = [['general', 'General'], ['commit', 'Commitment'], ['portal', 'Portal'], ['letter', 'Portal letter'], ['offer', 'Offer'], ['stats', 'Game stats'], ['gameday', 'Gameday'], ['quote', 'Quote'], ['deal', 'NIL deal'], ['news', 'News'], ['highlight', 'Highlight reel'], ['workout', 'Workout'], ['hype', 'Hype edit'], ['interview', 'Interview'], ['recap', 'Recap'], ['carousel', 'Carousel']];
 const PT = Object.fromEntries(POST_TYPES);
 export async function palette(fileOrImg, k = 5) {
   const im = fileOrImg instanceof Blob ? await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(fileOrImg); }) : fileOrImg;

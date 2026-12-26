@@ -15,6 +15,7 @@
   const P = [
     ['commit', 'Commitment', 'graphic', 'commit', { accent: '#c8ff3d', font: 'barlow', motion: 'full', size: '4x5' }, 'Full photo, huge name, school underneath.'],
     ['portal', 'Portal entry', 'graphic', 'portal', { accent: '#c8ff3d', font: 'anton', motion: 'full', size: '4x5' }, 'Black slab on the left, stats and eligibility.'],
+    ['letter', 'Portal letter', 'graphic', 'letter', { accent: '#c8ff3d', font: 'anton', motion: 'none', size: '4x5' }, 'Thank-you letter in school colors. Layout rotates so no two players look the same.'],
     ['stats', 'Game recap stats', 'graphic', 'stats', { accent: '#c8ff3d', font: 'anton', motion: 'full', size: '4x5' }, 'Three to four big numbers.'],
     ['portal', 'Portal profile carousel', 'carousel', 'portal', { accent: '#c8ff3d', font: 'anton', motion: 'none', size: '4x5', slides: ['portal', 'stats', 'quote', 'contact'] }, 'Cover, numbers, a quote, contact.'],
     ['highlight', 'Highlight reel', 'short', 'title', { accent: '#c8ff3d', font: 'anton', motion: 'full', size: '9x16', captions: 'none', cut: 'fast' }, 'Hard cuts, big intro card.'],

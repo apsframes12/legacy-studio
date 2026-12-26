@@ -7,6 +7,8 @@ import { state, ai, athleteName, athleteFields, athletePhotoBlob, loadRefs, uid 
 import { pickMedia, athleteMedia } from './vault.js';
 import * as A from './assets.js';
 import { TPL, GRAPHIC_TEMPLATES, SIZES, drawSlide, defaults, TEMPLATES } from './templates.js';
+// the portal letter picks its own layout and wording in a rotation, so a model's values never replace those
+const noRotation = d => Object.fromEntries(Object.entries(d || {}).filter(([k, v]) => !['layout', 'seed', 'words'].includes(k) && v !== '' && v != null));
 import { analyzeAsset, describe } from './analyze.js';
 import { readRequest, readEdit, buildVideo, applyOps, graphicData, RECIPES } from './director.js';
 import { Player } from './video.js';
@@ -221,10 +223,10 @@ export function aiView(el, E) {
       const keepPhoto = D.slides[0]?.data?.photo;
       if (P.kind === 'carousel') {
         const list = plan.slides?.length ? plan.slides : (CAROUSELS[plan.template] || D.slides.map(s => s.template)).map(t => ({ template: t }));
-        D.slides = list.filter(s => TPL[s.template]).map((s, i) => ({ id: D.slides[i]?.id || uid(), template: s.template, data: { ...graphicData(s.template, plan, ath), ...(s.data || {}), ...(keepPhoto && TPL[s.template].fields.some(f => f.id === 'photo') ? { photo: s.data?.photo || keepPhoto } : {}) }, layers: [] }));
+        D.slides = list.filter(s => TPL[s.template]).map((s, i) => ({ id: D.slides[i]?.id || uid(), template: s.template, data: { ...graphicData(s.template, plan, ath), ...noRotation(s.data), ...(keepPhoto && TPL[s.template].fields.some(f => f.id === 'photo') ? { photo: s.data?.photo || keepPhoto } : {}) }, layers: [] }));
       } else {
         const tid = plan.graphic?.template || plan.template || D.slides[0].template;
-        D.slides[0] = { ...D.slides[0], template: TPL[tid] ? tid : D.slides[0].template, data: { ...graphicData(TPL[tid] ? tid : D.slides[0].template, plan, ath), ...(plan.graphic?.data || {}), ...(keepPhoto ? { photo: keepPhoto } : {}) } };
+        D.slides[0] = { ...D.slides[0], template: TPL[tid] ? tid : D.slides[0].template, data: { ...graphicData(TPL[tid] ? tid : D.slides[0].template, plan, ath), ...noRotation(plan.graphic?.data), ...(keepPhoto ? { photo: keepPhoto } : {}) } };
       }
       // use an attached photo if the slides have none
       const photo = Object.values(D.assets).filter(r => r.kind === 'image').sort((a, b) => (b.added || 0) - (a.added || 0))[0];

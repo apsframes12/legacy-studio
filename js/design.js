@@ -109,7 +109,7 @@ export function designManual(el, E) {
   tbox.innerHTML = GRAPHIC_TEMPLATES.map(t => `<button data-t="${t.id}" class="${D.slides[cur].template === t.id ? 'on' : ''}"><canvas width="108" height="135"></canvas><span>${esc(t.name)}</span></button>`).join('');
   $$('button', tbox).forEach(b => {
     const t = TPL[b.dataset.t], c = b.querySelector('canvas'), x = c.getContext('2d'); x.scale(0.1, 0.1);
-    drawSlide(x, 1080, 1350, { template: t.id, data: { ...defaults(t.id), ...t.sample } }, { accent: D.style.accent, font: D.style.font, motion: 'none' }, null, () => null);
+    drawSlide(x, 1080, 1350, { template: t.id, data: { ...defaults(t.id, false), ...t.sample } }, { accent: D.style.accent, font: D.style.font, motion: 'none' }, null, () => null);
     b.onclick = () => { const s = D.slides[cur]; const keep = pickShared(s.data); s.template = t.id; s.data = { ...defaults(t.id), ...keep, ...Object.fromEntries(Object.entries(s.data).filter(([k]) => t.fields.some(f => f.id === k))) }; $$('button', tbox).forEach(z => z.classList.toggle('on', z === b)); changed(); renderRight(); };
   });
   $('[data-size]', el).onchange = e => { D.size = e.target.value; changed(); };
@@ -147,6 +147,11 @@ export function designManual(el, E) {
     $$('[data-f]', r).forEach(inp => {
       const id = inp.dataset.f;
       inp.oninput = () => { s.data[id] = inp.type === 'checkbox' ? inp.checked : inp.value; changed(); };
+    });
+    $$('[data-shuffle]', r).forEach(b => b.onclick = () => {
+      if (b.dataset.shuffle === 'look' && t.init) Object.assign(s.data, t.init(true));
+      else s.data.words = Math.random().toString(36).slice(2, 8);
+      changed(); renderRight();
     });
     $$('[data-stat]', r).forEach(inp => inp.oninput = () => { const [fid, i, k] = inp.dataset.stat.split('.'); const arr = s.data[fid] = [...(s.data[fid] || [])]; arr[+i] = { ...(arr[+i] || {}), [k]: inp.value }; changed(); });
     $$('[data-addrow]', r).forEach(b => b.onclick = () => { const fid = b.dataset.addrow; s.data[fid] = [...(s.data[fid] || []), {}]; changed(); renderRight(); });
@@ -251,6 +256,7 @@ function fieldHtml(f, d) {
     const rows = d[f.id] || []; const [a, b] = f.type === 'stats' ? ['v', 'l'] : ['t', 'v'];
     return `<div class="f" style="display:grid;gap:6px"><span class="mono">${esc(f.label.toLowerCase())}</span>${rows.map((r, i) => `<div class="row" style="flex-wrap:nowrap"><input value="${esc(r[a] || '')}" data-stat="${f.id}.${i}.${a}" placeholder="${f.type === 'stats' ? '182' : 'vs Rockwall'}" style="${f.type === 'stats' ? 'width:80px' : ''}"><input value="${esc(r[b] || '')}" data-stat="${f.id}.${i}.${b}" placeholder="${f.type === 'stats' ? 'Rush yds' : '182 yds'}"><button class="btn xs ghost" data-delrow="${f.id}.${i}">×</button></div>`).join('')}<button class="btn xs" data-addrow="${f.id}">${ICON.plus} Row</button></div>`;
   }
+  if (f.type === 'shuffle') return `<div class="f" style="display:grid;gap:5px"><span class="mono">${esc(f.label.toLowerCase())}</span><div class="row" style="gap:6px"><button class="btn xs" data-shuffle="look" title="Next layout in the rotation, new fonts and details">New look</button><button class="btn xs" data-shuffle="words" title="Same look, different wording">New wording</button></div></div>`;
   if (f.type === 'textarea') return `<label class="f"><span>${esc(f.label.toLowerCase())}</span><textarea data-f="${f.id}" rows="3">${esc(v)}</textarea></label>`;
   if (f.type === 'color') return `<label class="f"><span>${esc(f.label.toLowerCase())}</span><input type="color" data-f="${f.id}" value="${esc(v || f.def || '#3d8bff')}"></label>`;
   if (f.type === 'check') return `<label class="row" style="font-size:12.5px"><input type="checkbox" data-f="${f.id}" ${v !== false ? 'checked' : ''}> ${esc(f.label)}</label>`;

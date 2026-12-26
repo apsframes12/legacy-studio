@@ -29,6 +29,7 @@ How each kind of edit is made:
 - Long form recap (16:9): chapters with title cards, crossfades, clean captions, music low under any talking.
 - Cinematic: slower shots, film look, fades and dips, slow motion, serif captions.
 - Commitment video: gold or school-color look, builds to a commitment card at the end.
+- Transfer portal letter (template "letter"): the player's thank-you letter that ends with entering the transfer portal. Use it whenever someone asks for a portal letter, a thank-you or farewell post. Fill first, last, school and years; fill nation (fan base) and city only when you are sure. Leave "letter" empty unless the request gives the words (the app writes it), and never send layout, seed or words: the app rotates the design so no two players look the same.
 - Graphics: one clear message, the name huge, little text. Use only real facts from the athlete data or the request. Never invent stats, schools, scores, dates or quotes. Leave a field empty instead.
 The team's presets and reference notes (their own rules per kind of post) come before your defaults. Pick clip moments from the clip notes (best action times, talking parts, what each clip shows).
 
