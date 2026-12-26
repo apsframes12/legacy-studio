@@ -2,15 +2,19 @@
 // (from Avy's 3 references, Dec 26). Longer takes, few cuts, phone-native text: outline, white box,
 // school-color box with the video framed over a blurred fill, black box, or a small tag above a line.
 // The text can change per drill: lines split with "|" or new lines go to the clips in order.
+// Reworked after a frame-by-frame study: the text is on screen from the first frame to the last, about three quarters
+// of the way down; takes run long (3 to 12 s of raw footage), and two of the three references drop one quick burst of
+// 0.1 to 0.3 s cuts in the middle. The drill-by-drill reference (white box, black condensed caps) changes the text
+// with each drill.
 import { uid } from './store.js';
 import { rotate, seeded } from './rotate.js';
 
 export const TEXTPOST_STYLES = [
-  { id: 'outline', label: 'White outline text', look: 'outline', y: 0.74, fit: 'cover', take: [3.5, 5.5], grade: 'none' },
-  { id: 'whitebox', label: 'White box', look: 'whitebox', y: 0.6, fit: 'cover', take: [3, 4.5], grade: 'crisp' },
-  { id: 'brandbox', label: 'School-color box over a blurred frame', look: 'brandbox', y: 0.72, fit: 'blur', take: [2.5, 4], grade: 'punch' },
-  { id: 'blackbox', label: 'Black box', look: 'blackbox', y: 0.8, fit: 'cover', take: [3, 5], grade: 'crisp' },
-  { id: 'tag', label: 'Tag and headline', look: 'tag', y: 0.2, fit: 'cover', take: [2.5, 4], grade: 'turf' }
+  { id: 'outline', label: 'White outline text', look: 'outline', y: 0.74, fit: 'cover', take: [2.5, 4.5], grade: 'none', burst: true },
+  { id: 'whitebox', label: 'White box, drill by drill', look: 'whitebox', y: 0.74, fit: 'cover', take: [5, 9], grade: 'crisp' },
+  { id: 'brandbox', label: 'School-color text box over a blurred frame', look: 'brandbox', y: 0.76, fit: 'blur', take: [2, 7], grade: 'punch', burst: true, slow: true },
+  { id: 'blackbox', label: 'Black box', look: 'blackbox', y: 0.78, fit: 'cover', take: [3.5, 6], grade: 'crisp' },
+  { id: 'tag', label: 'Tag and headline', look: 'tag', y: 0.2, fit: 'cover', take: [2.5, 5], grade: 'turf', burst: true }
 ];
 
 export function buildTextPost(v, { clips, music, opt, plan, ath, athName, accent }) {
@@ -38,10 +42,19 @@ export function buildTextPost(v, { clips, music, opt, plan, ath, athName, accent
     if (segs.length >= clips.length * 3) break;
   }
   const quiet = !!music;
-  segs.forEach(sg => v.main.push({
-    id: uid(), type: 'video', asset: sg.rec.id, in: sg.in, out: sg.out, speed: 1, volume: quiet ? 0 : 1,
-    fx: { filter: style.grade, zoom: 'none', fit: style.fit }, trans: { type: 'cut' }, speech: false
-  }));
+  // one quick burst of very short cuts a little after the start, like two of the references
+  if (style.burst && segs.length >= 3) {
+    const at = Math.min(segs.length - 1, 2), pool = segs.slice(); const b = [];
+    for (let k = 0; k < 6; k++) { const s0 = pool[Math.floor(r() * pool.length)]; const len = 0.12 + r() * 0.16; const a = +(s0.in + r() * Math.max(0, s0.out - s0.in - len)).toFixed(3); b.push({ rec: s0.rec, in: a, out: +(a + len).toFixed(3) }); }
+    segs.splice(at, 0, ...b);
+  }
+  segs.forEach(sg => {
+    const slow = style.slow && sg.out - sg.in > 2;
+    v.main.push({
+      id: uid(), type: 'video', asset: sg.rec.id, in: sg.in, out: slow ? +(sg.in + (sg.out - sg.in) * 0.6).toFixed(3) : sg.out, speed: slow ? 0.6 : 1, volume: quiet ? 0 : 1,
+      fx: { filter: style.grade, zoom: 'none', fit: style.fit }, trans: { type: 'cut' }, speech: false
+    });
+  });
   // text: one line the whole way, or one line per group of clips
   let t = 0; const per = Math.ceil(v.main.length / lines.length);
   for (let i = 0; i < lines.length; i++) {

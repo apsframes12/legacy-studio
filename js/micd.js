@@ -1,14 +1,19 @@
-// Mic'd up: the player's own sound carries the edit (from Avy's 2 references, Dec 26).
+// Mic'd up: the player's own sound carries the edit (from Avy's 2 references, Dec 26; reworked after a frame-by-frame study).
 // Two modes: "talk" keeps what the player says (cut around the talking, short action shots between lines),
-// "effort" has no talking, just the breathing, footwork and grunts of the reps, cut on the loudest moments.
+// "effort" has no talking, just the breathing, footwork and grunts of the reps.
+// What the references really do:
+// - Talking (Baylor huddle ref): one wide shot held for the whole speech (11 s), never cut mid-sentence, captions
+//   1 to 3 words at a time; then the action: a stutter of 0.1 to 0.2 s cuts, then holds of 2 to 4 s.
+// - Effort (Christian Gonzalez ref): opens on a calm 2 s shot of the player, then steady shots of 1.3 to 2.8 s at
+//   normal speed, each built around one loud rep; no fast bursts; the song stays low under the effort sounds.
 // Captions only when someone asks for them. A song, if added, sits low underneath.
 import { uid } from './store.js';
 import { rotate, seeded } from './rotate.js';
 
 export const MICD_STYLES = [
   { id: 'doc', label: 'Documentary', grade: 'crisp', insert: [1.6, 2.4], zoom: 'none', trans: 'cut', slowmo: 0 },
-  { id: 'film', label: 'Film', grade: 'film', insert: [1.8, 2.8], zoom: 'in', trans: 'cut', slowmo: 2, dipEnds: true },
-  { id: 'quick', label: 'Quick cuts', grade: 'turf', insert: [0.8, 1.3], zoom: 'punch', trans: 'cut', slowmo: 0, bursts: 2 },
+  { id: 'huddle', label: 'Speech, then action', grade: 'crisp', insert: [2.0, 3.6], zoom: 'none', trans: 'cut', slowmo: 0, block: true, bursts: 2 },
+  { id: 'quick', label: 'Quick cuts', grade: 'turf', insert: [0.8, 1.3], zoom: 'none', trans: 'cut', slowmo: 0, bursts: 1 },
   { id: 'bookend', label: 'Bookend', grade: 'turf', insert: [1.3, 2.0], zoom: 'in', trans: 'cut', slowmo: 1, bookend: true },
   { id: 'warm', label: 'Warm', grade: 'warmpop', insert: [1.4, 2.2], zoom: 'in', trans: 'cut', slowmo: 1, fadeIn: true }
 ];
@@ -49,27 +54,39 @@ export function buildMicd(v, { clips, music, opt, plan }) {
   };
   const cut = (rec, t, len, extra = {}) => { const dur = rec.an?.dur || rec.dur || 0; const a = Math.max(0, Math.min(dur - len, t - len * 0.4)); return { rec, in: +a.toFixed(3), out: +Math.min(dur, a + len).toFixed(3), ...extra }; };
 
+  const burst = n => { for (let k = 0; k < n; k++) { const len = 0.12 + r() * 0.09; const c = nextAction(0.6); if (c) segs.push(cut(c.rec, c.t, len)); } };
   if (mode === 'talk') {
-    // every line the player says, in order, with a short action shot between lines
     let total = 0, lines = 0;
-    for (const rec of clips) {
-      for (const [a, b] of speechRuns(rec)) {
+    const runs = []; for (const rec of clips) for (const [a, b] of speechRuns(rec)) runs.push({ rec, a, b });
+    if (style.block) {
+      // the whole speech first, uncut, then the action it sets up
+      for (const { rec, a, b } of runs) { segs.push({ rec, in: +a.toFixed(3), out: +b.toFixed(3), speech: true }); total += b - a; if (total > 60) break; }
+      let n = 0, bursts = style.bursts || 0;
+      while (total < Math.max(target, total + 6) && n < 30 && total < 90) {
+        n++;
+        if (bursts && n % 3 === 1) { bursts--; burst(5); total += 0.8; continue; }
+        const len = insertLen(); const c = nextAction(len); if (!c) break; segs.push(cut(c.rec, c.t, len)); total += len;
+        if (total >= target) break;
+      }
+    } else {
+      // every line, in order, with an action shot between lines (never inside a line)
+      for (const { rec, a, b } of runs) {
         segs.push({ rec, in: +a.toFixed(3), out: +b.toFixed(3), speech: true }); total += b - a; lines++;
-        if (lines % (r() < 0.5 ? 1 : 2) === 0) { const len = insertLen(); const c = nextAction(len, rec.id); if (c) { segs.push(cut(c.rec, c.t, len)); total += len; } }
+        if (style.bursts && lines === 2) burst(4);
+        else if (lines % (r() < 0.5 ? 1 : 2) === 0) { const len = insertLen(); const c = nextAction(len, rec.id); if (c) { segs.push(cut(c.rec, c.t, len)); total += len; } }
         if (total > 75) break;
       }
-      if (total > 75) break;
+      // a short talk still makes a full video: the action carries the rest, in steady shots
+      for (let k = 0; total < target * 0.8 && k < 30; k++) { const len = insertLen(); const c = nextAction(len); if (!c) break; segs.push(cut(c.rec, c.t, len)); total += len; }
     }
   } else {
-    // effort: the loudest reps, natural sound
-    let total = 0, n = 0, bursts = style.bursts || 0;
+    // effort: open on the calmest shot, then steady shots of about 1.3 to 2.8 s, each around one loud rep
+    const calm = clips.map(rec => ({ rec, m: (rec.an?.motion || [50]).reduce((s, x) => s + x, 0) / Math.max(1, (rec.an?.motion || [1]).length) })).sort((a, b) => a.m - b.m)[0];
+    let total = 0, n = 0;
+    if (calm && calm.m < 45 && !style.bookend) { const d = calm.rec.an?.dur || calm.rec.dur || 2; segs.push({ rec: calm.rec, in: 0, out: +Math.min(d, 2).toFixed(3) }); mark(calm.rec, 1); total += Math.min(d, 2); }
     while (total < target && n < 80) {
       n++;
-      if (bursts && n > 4 && n % 7 === 0) { // a burst of very quick cuts
-        bursts--; for (let k = 0; k < 4; k++) { const c = nextAction(0.35); if (c) { segs.push(cut(c.rec, c.t, 0.35)); total += 0.35; } }
-        continue;
-      }
-      const len = insertLen(); const c = nextAction(len); if (!c) break;
+      const len = 1.3 + r() * 1.5; const c = nextAction(len); if (!c) break;
       segs.push(cut(c.rec, c.t, len)); total += len;
     }
   }

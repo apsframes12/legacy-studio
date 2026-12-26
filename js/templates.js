@@ -529,26 +529,29 @@ export const TEMPLATES = [
     sample: { text: 'The No. 1 CB in HS football working with the No. 1 CB in the NFL', look: 'whitebox' },
     draw(ctx, W, H, d, s, t) {
       const u = Math.min(W, H) / 1080, look = d.look || 'whitebox', acc = d.color || s.accent || '#c8ff3d';
-      const pIn = t == null ? 1 : Math.min(1, 0.4 + Math.max(0, t) / 0.25 * 0.6), sc = 0.92 + 0.08 * pIn;
+      const pIn = 1, sc = 1; // the references show the caption from the very first frame, no animation
       const y = H * (parseFloat(d.y) || 0.72);
-      const caps = look === 'brandbox' || look === 'blackbox' || look === 'tag';
+      const caps = look === 'brandbox' || look === 'blackbox' || look === 'tag' || look === 'whitebox';
       const txt = caps ? UP(d.text || '') : String(d.text || '');
-      const font = look === 'outline' ? px => `700 ${px}px "Inter Tight","Helvetica Neue",Arial,sans-serif`
+      const font = look === 'outline' ? px => `600 ${px}px "Inter Tight","Helvetica Neue",Arial,sans-serif`
         : look === 'brandbox' ? px => `italic 900 ${px}px "Barlow Condensed",Impact,sans-serif`
           : look === 'tag' ? px => `800 ${px}px "Inter Tight",Arial,sans-serif`
             : px => `700 ${px}px "Barlow Condensed",Oswald,Impact,sans-serif`;
-      const maxW = look === 'tag' ? W * 0.8 : W * 0.74;
+      const maxW = look === 'tag' ? W * 0.8 : look === 'outline' ? W * 0.86 : W * 0.76;
       const base = look === 'outline' ? 40 : look === 'brandbox' ? 62 : look === 'tag' ? 50 : 46;
       const { px, lines } = fitWrap(ctx, txt, font, maxW, base * u, 3);
       ctx.save(); ctx.globalAlpha = pIn; ctx.translate(look === 'tag' ? 0 : W / 2, y); ctx.scale(sc, sc);
       ctx.font = font(px); ctx.textBaseline = 'middle'; ctx.textAlign = look === 'tag' ? 'left' : 'center';
       const lh = px * (look === 'brandbox' ? 0.98 : 1.18), bh = lines.length * lh, lw = Math.max(...lines.map(l => ctx.measureText(l).width), 10);
       const rr = (x, yy, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, yy); ctx.arcTo(x + w, yy, x + w, yy + h, r); ctx.arcTo(x + w, yy + h, x, yy + h, r); ctx.arcTo(x, yy + h, x, yy, r); ctx.arcTo(x, yy, x + w, yy, r); ctx.fill(); };
-      if (look === 'whitebox' || look === 'brandbox') {
+      if (look === 'brandbox') {
+        // one white box around all the lines, the school color on the type and a small color block at the corner
+        ctx.fillStyle = '#ffffff'; rr(-lw / 2 - px * 0.36, -bh / 2 - px * 0.2, lw + px * 0.72, bh + px * 0.4, px * 0.14);
+        ctx.fillStyle = acc; ctx.fillRect(lw / 2 + px * 0.06, bh / 2 - px * 0.34, px * 0.5, px * 0.5);
+      } else if (look === 'whitebox') {
         // one rounded box per line, like Instagram's text background
         ctx.fillStyle = '#ffffff';
         lines.forEach((l, i) => { const w = ctx.measureText(l).width; rr(-w / 2 - px * 0.32, -bh / 2 + i * lh - px * 0.02, w + px * 0.64, lh + px * 0.04, px * 0.22); });
-        if (look === 'brandbox') { ctx.fillStyle = acc; ctx.fillRect(lw / 2 + px * 0.1, bh / 2 - px * 0.5, px * 0.42, px * 0.42); }
       } else if (look === 'blackbox') {
         ctx.fillStyle = 'rgba(8,8,9,.82)'; rr(-lw / 2 - px * 0.4, -bh / 2 - px * 0.25, lw + px * 0.8, bh + px * 0.5, px * 0.12);
       } else if (look === 'tag' && d.kicker !== '') {
@@ -557,7 +560,8 @@ export const TEMPLATES = [
       }
       lines.forEach((l, i) => {
         const ly = -bh / 2 + i * lh + lh / 2, lx = look === 'tag' ? W * 0.08 : 0;
-        if (look === 'outline' || look === 'tag') { ctx.lineJoin = 'round'; ctx.lineWidth = px * 0.16; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(l, lx, ly); }
+        if (look === 'tag') { ctx.lineJoin = 'round'; ctx.lineWidth = px * 0.16; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(l, lx, ly); }
+        if (look === 'outline') { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = px * 0.18; ctx.lineJoin = 'round'; ctx.lineWidth = px * 0.07; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(l, lx, ly); ctx.restore(); }
         ctx.fillStyle = look === 'whitebox' ? '#0b0b0c' : look === 'brandbox' ? (lum(acc) > 0.5 ? '#0b0b0c' : acc) : '#ffffff';
         ctx.fillText(l, lx, ly);
       });
@@ -576,12 +580,15 @@ export const TEMPLATES = [
       ctx.save(); ctx.globalAlpha = 0.12; ctx.fillStyle = '#111';
       for (let y = 60 * u; y < H; y += 22 * u) for (let x = 40 * u; x < W - 40 * u; x += (W - 80 * u) / 3) ctx.fillRect(x, y, (W - 80 * u) / 3 - 24 * u - ((y * 7) % 90) * u, 8 * u);
       ctx.restore(); grain(ctx, W, H, 0.12);
-      const zoom = a.still ? 1 : 1.08 - 0.08 * a.p(0, 1.6);
-      ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H / 2);
-      const nm = String(d.name || 'Name'), big = UP(d.word || nm.split(' ').slice(-1)[0]);
+      // burst frames (game tape reference: a rapid run of different headlines, cropped in tight) zoom in and shift
+      const zoom = (d.zoom ? +d.zoom : 1) * (a.still ? 1 : 1.08 - 0.08 * a.p(0, 1.6));
+      ctx.save(); ctx.translate(W / 2 + (+d.ox || 0) * W, H / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -H / 2);
+      const nm = String(d.name || 'Name'), faceName = d.face || 'anton';
+      const big = faceName === 'anton' ? UP(d.word || nm.split(' ').slice(-1)[0]) : String(d.word || nm.split(' ').slice(-1)[0]);
+      const face = faceName === 'serif' ? q => `700 ${Math.round(q)}px "Instrument Serif",Georgia,serif` : faceName === 'italic' ? q => `italic 700 ${Math.round(q)}px "Instrument Serif",Georgia,serif` : faceName === 'sans' ? q => `800 ${Math.round(q)}px "Inter Tight",Arial,sans-serif` : q => `400 ${Math.round(q)}px Anton,Impact,sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      const bpx = fitPx(ctx, big, q => `400 ${Math.round(q)}px Anton,Impact,sans-serif`, W * 0.92, 300 * u);
-      ctx.font = `400 ${Math.round(bpx)}px Anton,Impact,sans-serif`; ctx.fillStyle = '#111'; ctx.fillText(big, W / 2, H * 0.5);
+      const bpx = fitPx(ctx, big, face, W * 0.92, 300 * u);
+      ctx.font = face(bpx); ctx.fillStyle = '#111'; ctx.fillText(big, W / 2, H * 0.5);
       // the name in a serif, with a highlighter box
       const sp = 54 * u; ctx.font = `700 ${Math.round(sp)}px "Instrument Serif",Georgia,serif`;
       const label = d.word ? nm : UP(d.line || nm), lw = ctx.measureText(label).width, pw = a.p(0.25, 0.4);

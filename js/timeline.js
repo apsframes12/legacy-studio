@@ -90,6 +90,11 @@ export function drawClip(ctx, W, H, v, c, src, t, img) {
   if (fx.contrast) adj.push(`contrast(${1 + fx.contrast / 100})`);
   if (fx.sat) adj.push(`saturate(${1 + fx.sat / 100})`);
   if (fx.blur) adj.push(`blur(${fx.blur}px)`);
+  // black & white moves (from the game tape references): a fixed amount, or a ramp over the clip
+  //   bwRamp 'out' = color drains to B&W, 'in' = B&W comes back to color, 'late' = holds color, then drains (replay feel)
+  { const pp = Math.min(1, Math.max(0, (t - c._s) / (c._d || 1)));
+    const g = fx.bwRamp === 'out' ? easeIO(pp) : fx.bwRamp === 'in' ? 1 - easeIO(pp) : fx.bwRamp === 'late' ? easeIO(Math.max(0, (pp - 0.45) / 0.4)) : (fx.bw || 0);
+    if (g > 0.01) adj.push(`grayscale(${Math.min(1, g).toFixed(3)}) contrast(${(1 + 0.15 * g).toFixed(3)})`); }
   const filt = adj.filter(Boolean).join(' ');
   let scale = fx.scale || 1, ox = 0, oy = 0;
   const z = fx.zoom || (c.type === 'image' ? 'in' : 'none'), dur = c._d || 1, p = Math.min(1, Math.max(0, local / dur));
@@ -165,7 +170,7 @@ export function drawCaptions(ctx, W, H, v, t) {
     const px = fitPx(ctx, txt, font, maxW, 64 * u); ctx.font = font(px);
     const sound = /^\*.*\*$/.test(raw.trim()) || /\b(laughs?|yells?|screams?)\b/i.test(raw);
     ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = px * 0.25; ctx.shadowOffsetY = px * 0.05;
-    ctx.fillStyle = sound ? accent : (cap.color || '#fff'); ctx.fillText(txt, W / 2, H * (cap.y ?? 0.8));
+    ctx.fillStyle = sound ? accent : (cap.color || '#fff'); ctx.fillText(txt, W / 2, H * (cap.chunkY ?? 0.87)); // the reference sits it low, under the action
     ctx.restore(); return;
   }
   if (style === 'pop' || style === 'bold') {

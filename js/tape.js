@@ -1,16 +1,24 @@
-// Workout tape: the hype / cinematic training edit cut to music (from Avy's 4 reference tapes, Dec 26).
-// What the references do: a calm opening shot held over the song's intro, then hard cuts that land on the beat
-// (mostly every 2 beats), short bursts of very fast cuts at the big moments, a slow-motion rep or two,
-// bright punchy color (green turf, warm skin), and the tape ends on the shot it opened with.
-// Five "cuts" of that style rotate so a team never posts the same edit twice in a row (no repeat within 4).
+// Workout tape: the hype / cinematic training edit cut to music.
+// Rebuilt Dec 26 from a frame-by-frame study of Avy's 4 reference tapes (a still every 1/4 s, cut times, beat map):
+// - Almost every shot is slow motion; only the very fast bursts play at normal speed. No captions, no stat text.
+// - The opening shot is held over the song's quiet intro and the first cut lands right on the drop
+//   (ref 1 held 3.1 s, ref 2 1.7 s). Ref 4 instead holds a close-up, then stutters half-beat cuts into the drop.
+// - After the drop most shots run about 2 beats (0.7 to 1 s at 125 to 145 BPM), with one burst of 0.2 to 0.4 s cuts
+//   in the middle, then a long held slow-mo rep (about 3 s) right after the burst.
+// - Calm close-ups of the player's face are dropped in between drills (ref 2 holds 3 of them for 1.5 to 2 s).
+// - White flashes only in one tape (ref 3), which flashes on most cuts and ends on a small name card, white background.
+// - Endings slow down: ref 1 ends on two long holds (3.2 s and 2.4 s).
+// Five styles built from those patterns rotate so a team never posts the same edit twice in a row (no repeat within 4).
 import { uid } from './store.js';
 
 export const TAPE_STYLES = [
-  { id: 'clean', label: 'Clean cinematic', beats: [2, 2, 2, 4], bursts: 0, slowmo: 2, flash: 0.0, zoom: 'in', grade: ['turf', 'crisp'], introBeats: 4 },
-  { id: 'bursts', label: 'Hype bursts', beats: [2, 2, 1, 2], bursts: 3, slowmo: 1, flash: 0.35, zoom: 'punch', grade: ['turf', 'punch'], introBeats: 4 },
-  { id: 'namecard', label: 'Name card drop', beats: [2, 1, 2, 2], bursts: 1, slowmo: 1, flash: 0.2, zoom: 'none', grade: ['crisp', 'turf'], introBeats: 3, card: true },
-  { id: 'build', label: 'Slow build', beats: 'build', bursts: 1, slowmo: 2, flash: 0.15, zoom: 'in', grade: ['warmpop', 'turf'], introBeats: 4 },
-  { id: 'rapid', label: 'Rapid fire', beats: [1, 1, 2, 1], bursts: 2, slowmo: 1, flash: 0.25, zoom: 'punch', grade: ['punch', 'crisp'], introBeats: 2 }
+  // intro: beats held before the drop; body: beat lengths cycled after the drop; burst: half-beat burst in the middle;
+  // calm: face close-ups held in the middle; flash: share of cuts with a white flash; card: name card near the end
+  { id: 'clean', label: 'Clean cinematic', intro: 'hold', introBeats: 6, body: [2, 2, 2, 1, 2, 3], burst: true, holdAfterBurst: 6, calm: 1, flash: 0, ending: 'long', grade: ['turf', 'crisp'] },
+  { id: 'portrait', label: 'Drills and close-ups', intro: 'hold', introBeats: 4, body: [2, 1, 2, 2, 3, 2], burst: false, calm: 3, flash: 0.08, ending: 'bookend', grade: ['crisp', 'warmpop'] },
+  { id: 'flash', label: 'White flash cuts', intro: 'hold', introBeats: 2, body: [1, 2, 1, 2, 2, 1], burst: true, calm: 1, flash: 0.55, ending: 'card', grade: ['turf', 'crisp'] },
+  { id: 'stutter', label: 'Stutter into the drop', intro: 'stutter', introBeats: 8, body: [3, 4, 2, 6, 3, 4], burst: false, calm: 1, flash: 0, ending: 'long', grade: ['warmpop', 'turf'] },
+  { id: 'build', label: 'Slow build', intro: 'hold', introBeats: 4, body: 'build', burst: true, holdAfterBurst: 4, calm: 1, flash: 0.1, ending: 'bookend', grade: ['crisp', 'turf'] }
 ];
 const KEY = 'lcs.tape.recent';
 let last = { at: 0, id: null };
@@ -45,88 +53,92 @@ export function buildTape(v, { clips, music, opt, plan, athName }) {
   const style = (plan.tapeStyle && TAPE_STYLES.find(s => s.id === plan.tapeStyle)) || nextTapeStyle();
   const r = rng((plan.seed || Math.random().toString(36)) + style.id);
   const target = Math.max(8, Math.min(90, opt.target || 30));
-  // beat grid on the edit's own clock
-  let beats = music?.an?.beats?.length ? music.an.beats : null, musicIn = 0;
-  const bpm = music?.an?.bpm || 120, beat = 60 / bpm;
-  if (beats) {
+  let bpm = music?.an?.bpm || 120; let beat = 60 / bpm;
+  if (beat < 0.4) beat *= 2; // very fast songs: count in half time so 2-beat cuts stay near a second
+  // beat grid on the edit's own clock, shifted so the drop lands where the intro ends
+  let beats, musicIn = 0;
+  if (music?.an?.beats?.length) {
     const drop = findDrop(music.an);
-    const introLen = beat * style.introBeats;
-    musicIn = plan.music_in != null ? +plan.music_in : Math.max(0, drop - introLen);
-    beats = beats.map(b => b - musicIn).filter(b => b > 0.05);
-  } else beats = Array.from({ length: Math.ceil(target / 0.5) + 8 }, (_, i) => +(0.5 * (i + 1)).toFixed(3));
-  if (beat * 2 < 0.45) beats = beats.filter((_, i) => i % 2 === 0); // very fast songs: count half time
-  // cut points
-  const cuts = [0];
-  let bi = Math.max(0, beats.findIndex(b => b >= beat * style.introBeats - 0.05));
-  if (bi < 0) bi = 0;
-  cuts.push(beats[bi] ?? beat * style.introBeats);
-  const burstAt = new Set();
-  const nBeats = beats.filter(b => b < target).length;
-  for (let k = 0; k < style.bursts; k++) burstAt.add(Math.floor(nBeats * (0.3 + 0.55 * (k + 1) / (style.bursts + 1) + (r() - 0.5) * 0.08)));
-  let pat = 0;
-  while (true) {
-    const cur = cuts[cuts.length - 1]; if (cur >= target - beat * 1.5) break;
-    let step;
-    if (style.beats === 'build') step = cur < target * 0.35 ? 4 : cur < target * 0.7 ? 2 : 1;
-    else step = style.beats[pat++ % style.beats.length];
-    if (burstAt.has(bi)) { // a burst: half-beat cuts for two beats
-      const a = beats[bi], b = beats[Math.min(beats.length - 1, bi + 2)];
-      for (let t = a + (b - a) / 4; t < b - 0.05; t += (b - a) / 4) cuts.push(+t.toFixed(3));
-      bi += 2; cuts.push(beats[bi]); burstAt.delete(bi - 2); continue;
+    musicIn = plan.music_in != null ? +plan.music_in : Math.max(0, drop - beat * style.introBeats);
+    beats = music.an.beats.map(b => b - musicIn).filter(b => b > 0.02);
+    if (60 / bpm < 0.4) beats = beats.filter((_, i) => i % 2 === 0);
+  } else beats = Array.from({ length: Math.ceil(target / beat) + 12 }, (_, i) => +(beat * (i + 1)).toFixed(3));
+  const at = i => beats[i] ?? (beats[beats.length - 1] + (i - beats.length + 1) * beat);
+  // 1. the shot list in beats: [{ b: length in beats, kind }]
+  const shots = [];
+  if (style.intro === 'stutter') {
+    shots.push({ b: 3, kind: 'calm', slow: true });
+    for (let k = 0; k < (style.introBeats - 3) * 2; k++) shots.push({ b: 0.5, kind: 'burst' });
+  } else shots.push({ b: style.introBeats, kind: 'open', slow: true });
+  const totalBeats = target / beat;
+  const used = () => shots.reduce((s, x) => s + x.b, 0);
+  const endBeats = style.ending === 'long' ? 11 : style.ending === 'card' ? 5 : 3;
+  let burstDone = !style.burst, calmLeft = style.calm, pat = 0;
+  while (used() < totalBeats - endBeats) {
+    const prog = used() / totalBeats;
+    if (!burstDone && prog > 0.4) {
+      for (let k = 0; k < 8; k++) shots.push({ b: 0.5, kind: 'burst' });
+      if (style.holdAfterBurst) shots.push({ b: style.holdAfterBurst, kind: 'best', slow: true });
+      burstDone = true; continue;
     }
-    bi += step; if (bi >= beats.length) break;
-    cuts.push(beats[bi]);
+    if (calmLeft > 0 && prog > 0.3 + (style.calm - calmLeft) * 0.06 && r() < 0.5) { shots.push({ b: style.calm > 1 ? 3 : 2, kind: 'calm', slow: true }); calmLeft--; continue; }
+    const b = style.body === 'build' ? (prog < 0.35 ? 4 : prog < 0.7 ? 2 : 1) : style.body[pat++ % style.body.length];
+    shots.push({ b, kind: 'act', slow: true });
   }
-  // end on a beat with the closing shot lasting about 2 beats
-  let end = cuts[cuts.length - 1] + beat * 2;
-  if (end > target + beat * 2) end = cuts[cuts.length - 1] + beat;
-  const lens = cuts.map((c, i) => +((cuts[i + 1] ?? end) - c).toFixed(3)).filter(x => x > 0.04);
-  const n = lens.length;
-  // pick moments: best action spread over clips; the slow-motion shots get the very best ones
-  const cand = [];
+  if (style.ending === 'long') shots.push({ b: 6, kind: 'best', slow: true }, { b: 5, kind: 'last', slow: true });
+  else if (style.ending === 'card') shots.push(...(athName ? [{ b: 3, kind: 'card' }] : []), { b: 2, kind: 'last', slow: true });
+  else shots.push({ b: 3, kind: 'last', slow: true });
+  // 2. beat positions to times (bursts sit on half beats)
+  let pos = 0; const times = [0];
+  for (const sh of shots) {
+    pos += sh.b;
+    const i = Math.floor(pos) - 1, frac = pos - Math.floor(pos);
+    const t = pos < 1 ? at(0) * pos : frac ? at(i) + (at(i + 1) - at(i)) * frac : at(i);
+    times.push(+t.toFixed(3));
+  }
+  const end = times[times.length - 1];
+  // 3. footage: action peaks for drills, the calmest stretches for face close-ups
+  const cand = [], calm = [];
   clips.forEach((rec, ci) => {
     const dur = rec.an?.dur || rec.dur || 0; if (dur < 0.4) return;
     const peaks = rec.an?.peaks?.length ? rec.an.peaks : Array.from({ length: Math.max(1, Math.floor(dur / 1.5)) }, (_, k) => ({ t: 0.6 + k * 1.5, score: 30 }));
     for (const p of peaks) cand.push({ ci, rec, t: p.t, score: p.score + r() * 6 });
+    const m = rec.an?.motion || []; const avg = m.length ? m.reduce((a, b) => a + b, 0) / m.length : 50;
+    calm.push({ ci, rec, t: Math.min(dur * 0.5, 1.2), score: 100 - avg });
   });
-  cand.sort((a, b) => b.score - a.score);
-  const used = new Map();
-  const free = (c, len) => !(used.get(c.ci) || []).some(t => Math.abs(t - c.t) < Math.max(0.8, len));
-  const mark = c => { const l = used.get(c.ci) || []; l.push(c.t); used.set(c.ci, l); };
+  cand.sort((a, b) => b.score - a.score); calm.sort((a, b) => b.score - a.score);
+  const usedT = new Map();
+  const free = (c, len) => !(usedT.get(c.ci) || []).some(t => Math.abs(t - c.t) < Math.max(0.8, len));
+  const mark = c => { const l = usedT.get(c.ci) || []; l.push(c.t); usedT.set(c.ci, l); };
   let lastClip = -1;
-  const take = (len, best) => {
-    const pool = best ? cand : cand.slice().sort(() => r() - 0.5).sort((a, b) => (b.score > 60) - (a.score > 60));
+  const take = (len, kind) => {
+    let pool = kind === 'calm' ? calm : kind === 'best' || kind === 'open' ? cand : cand.slice().sort(() => r() - 0.5);
+    if (kind === 'calm' && (!calm.length || calm[0].score < 35)) pool = cand; // no calm footage: use a drill
     let c = pool.find(x => x.ci !== lastClip && free(x, len)) || pool.find(x => free(x, len)) || pool[Math.floor(r() * pool.length)];
     mark(c); lastClip = c.ci; return c;
   };
-  // which cuts are slow motion: the longer ones away from bursts, never the very first or last
-  const slowIdx = new Set(lens.map((l, i) => [l, i]).filter(([l, i]) => i > 0 && i < n - 1 && l >= beat * 1.9).sort((a, b) => b[0] - a[0]).slice(0, style.slowmo).map(([, i]) => i));
   const grade = style.grade[Math.floor(r() * style.grade.length)];
-  const first = { ...take(lens[0], true) };
-  let cardDone = !style.card;
-  lens.forEach((len, i) => {
-    const isLast = i === n - 1;
-    const slow = slowIdx.has(i) || i === 0;
-    let speed = slow ? 0.5 : 1;
-    // the name card lands on the drop
-    if (!cardDone && i === 1 && athName) {
-      v.main.push({ id: uid(), type: 'card', dur: len, card: { template: 'namecard', data: { name: r() < 0.55 ? athName.split(' ')[0] : athName, sub: plan.kicker || '' } }, trans: { type: 'cut' } });
-      cardDone = true; return;
+  let first = null;
+  shots.forEach((sh, i) => {
+    const len = +(times[i + 1] - times[i]).toFixed(3); if (len < 0.04) return;
+    if (sh.kind === 'card') {
+      v.main.push({ id: uid(), type: 'card', dur: len, card: { template: 'namecard', data: { name: athName.split(' ')[0], sub: plan.kicker || '' } }, trans: { type: 'cut' } });
+      return;
     }
-    const c = isLast || i === 0 ? first : take(len * speed, slow);
+    let speed = sh.slow ? 0.5 : 1;
+    const c = sh.kind === 'last' && first && style.ending !== 'long' ? first : take(len * speed, sh.kind);
+    if (!first) first = c;
     const dur = c.rec.an?.dur || c.rec.dur || 0;
-    if (dur < len * speed) speed = Math.max(0.35, dur / len); // a short clip plays slower so the cut still lands on the beat
+    if (dur < len * speed) speed = Math.max(0.3, dur / len); // a short clip plays slower so the cut still lands on the beat
     const src = Math.min(dur, len * speed);
-    let a = Math.max(0, Math.min(dur - src, c.t - src * (isLast ? 0.2 : 0.45)));
-    if (isLast) a = Math.max(0, Math.min(dur - src, a + src * 0.6));
-    const burst = len < beat * 0.75;
-    let tr = 'cut';
-    if (i === 1 && style.id !== 'clean') tr = 'flash';
-    else if (i > 1 && !burst && lens[i - 1] >= beat * 0.9 && r() < style.flash) tr = 'flash';
+    let a = Math.max(0, Math.min(dur - src, c.t - src * (sh.kind === 'burst' ? 0.5 : 0.4)));
+    if (sh.kind === 'last' && c === first) a = Math.max(0, Math.min(dur - src, a + src * 0.6));
+    const prevBurst = shots[i - 1]?.kind === 'burst';
+    const tr = i > 0 && sh.kind !== 'burst' && !prevBurst && r() < style.flash ? 'flash' : 'cut';
     v.main.push({
       id: uid(), type: 'video', asset: c.rec.id, in: +a.toFixed(3), out: +(a + src).toFixed(3), speed, volume: music ? 0 : 1,
-      fx: { filter: grade, zoom: slow ? 'in' : burst ? 'none' : style.zoom === 'punch' && i % 2 === 0 ? 'punch' : style.zoom === 'in' ? 'in' : 'none' },
-      trans: { type: tr, dur: tr === 'flash' ? 0.18 : 0.3 }, speech: false
+      fx: { filter: grade, zoom: sh.kind === 'calm' || sh.kind === 'open' ? 'in' : 'none' },
+      trans: { type: tr, dur: 0.1 }, speech: false
     });
   });
   return { musicIn: +musicIn.toFixed(3), style, total: end };
