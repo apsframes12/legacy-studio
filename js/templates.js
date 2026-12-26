@@ -517,6 +517,50 @@ export const TEMPLATES = [
   },
   /* ---------- video overlays (transparent) ---------- */
   {
+    // text that stays on screen through a clip, like a native Instagram or TikTok caption (Avy's caption-style refs)
+    id: 'hook', name: 'On-screen caption', group: 'overlay',
+    fields: [{ id: 'text', label: 'Text', type: 'textarea' }, { id: 'kicker', label: 'Small line above (optional)', type: 'text' },
+      { id: 'look', label: 'Look', type: 'select', options: ['outline', 'whitebox', 'brandbox', 'blackbox', 'tag'], def: 'whitebox' },
+      { id: 'y', label: 'Height on screen (0 top, 1 bottom)', type: 'text', def: '0.72' }],
+    sample: { text: 'The No. 1 CB in HS football working with the No. 1 CB in the NFL', look: 'whitebox' },
+    draw(ctx, W, H, d, s, t) {
+      const u = Math.min(W, H) / 1080, look = d.look || 'whitebox', acc = d.color || s.accent || '#c8ff3d';
+      const pIn = t == null ? 1 : Math.min(1, 0.4 + Math.max(0, t) / 0.25 * 0.6), sc = 0.92 + 0.08 * pIn;
+      const y = H * (parseFloat(d.y) || 0.72);
+      const caps = look === 'brandbox' || look === 'blackbox' || look === 'tag';
+      const txt = caps ? UP(d.text || '') : String(d.text || '');
+      const font = look === 'outline' ? px => `700 ${px}px "Inter Tight","Helvetica Neue",Arial,sans-serif`
+        : look === 'brandbox' ? px => `italic 900 ${px}px "Barlow Condensed",Impact,sans-serif`
+          : look === 'tag' ? px => `800 ${px}px "Inter Tight",Arial,sans-serif`
+            : px => `700 ${px}px "Barlow Condensed",Oswald,Impact,sans-serif`;
+      const maxW = look === 'tag' ? W * 0.8 : W * 0.74;
+      const base = look === 'outline' ? 40 : look === 'brandbox' ? 62 : look === 'tag' ? 50 : 46;
+      const { px, lines } = fitWrap(ctx, txt, font, maxW, base * u, 3);
+      ctx.save(); ctx.globalAlpha = pIn; ctx.translate(look === 'tag' ? 0 : W / 2, y); ctx.scale(sc, sc);
+      ctx.font = font(px); ctx.textBaseline = 'middle'; ctx.textAlign = look === 'tag' ? 'left' : 'center';
+      const lh = px * (look === 'brandbox' ? 0.98 : 1.18), bh = lines.length * lh, lw = Math.max(...lines.map(l => ctx.measureText(l).width), 10);
+      const rr = (x, yy, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, yy); ctx.arcTo(x + w, yy, x + w, yy + h, r); ctx.arcTo(x + w, yy + h, x, yy + h, r); ctx.arcTo(x, yy + h, x, yy, r); ctx.arcTo(x, yy, x + w, yy, r); ctx.fill(); };
+      if (look === 'whitebox' || look === 'brandbox') {
+        // one rounded box per line, like Instagram's text background
+        ctx.fillStyle = '#ffffff';
+        lines.forEach((l, i) => { const w = ctx.measureText(l).width; rr(-w / 2 - px * 0.32, -bh / 2 + i * lh - px * 0.02, w + px * 0.64, lh + px * 0.04, px * 0.22); });
+        if (look === 'brandbox') { ctx.fillStyle = acc; ctx.fillRect(lw / 2 + px * 0.1, bh / 2 - px * 0.5, px * 0.42, px * 0.42); }
+      } else if (look === 'blackbox') {
+        ctx.fillStyle = 'rgba(8,8,9,.82)'; rr(-lw / 2 - px * 0.4, -bh / 2 - px * 0.25, lw + px * 0.8, bh + px * 0.5, px * 0.12);
+      } else if (look === 'tag' && d.kicker !== '') {
+        ctx.fillStyle = acc; const k = UP(d.kicker || 'Legacy'); ctx.save(); ctx.font = mf(px * 0.42, 700); setSpacing(ctx, px * 0.06); const kw = ctx.measureText(k).width;
+        ctx.fillRect(W * 0.08, -bh / 2 - px * 0.95, kw + px * 0.5, px * 0.62); ctx.fillStyle = onAccent(acc); ctx.fillText(k, W * 0.08 + px * 0.25, -bh / 2 - px * 0.63); ctx.restore();
+      }
+      lines.forEach((l, i) => {
+        const ly = -bh / 2 + i * lh + lh / 2, lx = look === 'tag' ? W * 0.08 : 0;
+        if (look === 'outline' || look === 'tag') { ctx.lineJoin = 'round'; ctx.lineWidth = px * 0.16; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(l, lx, ly); }
+        ctx.fillStyle = look === 'whitebox' ? '#0b0b0c' : look === 'brandbox' ? (lum(acc) > 0.75 ? '#0b0b0c' : acc) : '#ffffff';
+        ctx.fillText(l, lx, ly);
+      });
+      setSpacing(ctx, 0); ctx.restore();
+    }
+  },
+  {
     // white flash card with the player's name set wide, like the name drop in Avy's workout tape reference
     id: 'namecard', name: 'Name card (white)', group: 'overlay', card: true,
     fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'sub', label: 'Small line under', type: 'text' }],

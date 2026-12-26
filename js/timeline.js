@@ -11,7 +11,7 @@ export const FILTERS = {
   film: { label: 'Film', f: 'contrast(1.1) saturate(.82) sepia(.12)', grain: 0.12, vignette: 0.45 },
   night: { label: 'Night game', f: 'brightness(.88) contrast(1.28) saturate(.75)', tint: ['#00c2b8', 0.10], vignette: 0.5 },
   gold: { label: 'Golden hour', f: 'sepia(.35) saturate(1.35) contrast(1.05) brightness(1.04)', vignette: 0.3 },
-  turf: { label: 'Turf (bright, punchy)', f: 'contrast(1.12) saturate(1.38) brightness(1.04)', tint: ['#ffb347', 0.05] },
+  turf: { label: 'Turf (bright, punchy)', f: 'contrast(1.08) saturate(1.3) brightness(1.01)', tint: ['#ffb347', 0.05] },
   crisp: { label: 'Crisp', f: 'contrast(1.16) saturate(1.22) brightness(1.02)', tint: ['#3da9ff', 0.04] },
   warmpop: { label: 'Warm pop', f: 'contrast(1.1) saturate(1.3) sepia(.08) brightness(1.03)', vignette: 0.18 },
   vhs: { label: 'VHS', f: 'saturate(1.45) contrast(1.12)', rgb: 4, scan: true, grain: 0.1 }
@@ -20,7 +20,7 @@ export const TRANSITIONS = {
   cut: 'Cut', fade: 'Crossfade', dip: 'Dip to black', flash: 'Flash', slide: 'Push', whip: 'Whip pan', zoom: 'Zoom punch', glitch: 'Glitch', spin: 'Spin'
 };
 export const CAPTION_STYLES = {
-  clean: 'Clean', box: 'Boxed', pop: 'Pop (word by word)', karaoke: 'Karaoke highlight', bold: 'Bold yellow', serif: 'Serif italic'
+  clean: 'Clean', box: 'Boxed', pop: 'Pop (word by word)', karaoke: 'Karaoke highlight', bold: 'Bold yellow', serif: 'Serif italic', chunk: 'Mic\'d up (short bold lines)'
 };
 export const TEXT_ANIMS = { pop: 'Pop', fade: 'Fade', slide: 'Slide up', type: 'Typewriter', none: 'None' };
 export const ZOOMS = { none: 'None', in: 'Slow zoom in', out: 'Slow zoom out', punch: 'Punch on beats', shake: 'Shake' };
@@ -138,7 +138,7 @@ function withTransition(ctx, W, H, type, p, drawA, drawB) {
 
 /* ---------- captions ---------- */
 export function phrases(words, style) {
-  const max = style === 'pop' || style === 'bold' ? 3 : style === 'karaoke' ? 6 : 7;
+  const max = style === 'pop' || style === 'bold' || style === 'chunk' ? 3 : style === 'karaoke' ? 6 : 7;
   const out = []; let cur = [];
   for (let i = 0; i < words.length; i++) {
     const w = words[i]; cur.push(w);
@@ -157,6 +157,16 @@ export function drawCaptions(ctx, W, H, v, t) {
   const accent = cap.hi || v.style?.accent || '#c8ff3d';
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const words = ph.words.map(w => w.w);
+  if (style === 'chunk') {
+    // mic'd up: two or three words at a time, condensed bold caps, the team accent on sounds like *laughs*
+    const raw = words.join(' '), txt = raw.toUpperCase();
+    const font = px => `700 ${px}px Oswald,"Barlow Condensed",Impact,sans-serif`;
+    const px = fitPx(ctx, txt, font, maxW, 64 * u); ctx.font = font(px);
+    const sound = /^\*.*\*$/.test(raw.trim()) || /\b(laughs?|yells?|screams?)\b/i.test(raw);
+    ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = px * 0.25; ctx.shadowOffsetY = px * 0.05;
+    ctx.fillStyle = sound ? accent : (cap.color || '#fff'); ctx.fillText(txt, W / 2, H * (cap.y ?? 0.8));
+    ctx.restore(); return;
+  }
   if (style === 'pop' || style === 'bold') {
     const cur = ph.words.findIndex(w => t >= w.t0 && t < w.t1 + 0.05);
     const font = style === 'bold' ? px => `italic 900 ${px}px "Barlow Condensed",Impact,sans-serif` : px => `400 ${px}px Anton,Impact,sans-serif`;

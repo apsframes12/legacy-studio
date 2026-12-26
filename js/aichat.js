@@ -215,6 +215,8 @@ export function aiView(el, E) {
       const vids = D.main.filter(c => c.type === 'video'), cards = D.main.filter(c => c.type === 'card');
       const music = D.audio[0] ? D.assets[D.audio[0].asset] : null;
       steps.push(`${R.label}: ${b.total.toFixed(1)}s long, ${D.size === '9x16' ? 'vertical' : D.size === '16x9' ? 'horizontal' : D.size}`);
+      if (b.textpost) steps.push(`On-screen text style: ${b.textpost}`);
+      if (b.micd) steps.push(`Mic'd up style: ${b.micd}`);
       if (b.tape) steps.push(`Workout tape style: ${b.tape} (the next tape gets a different one)`);
       steps.push(`${vids.length} shots from ${b.clips} clip${b.clips === 1 ? '' : 's'}${music?.an?.bpm ? `, cut to ${music.name} at ${music.an.bpm} BPM` : ''}`);
       const tset = [...new Set(D.main.slice(1).map(c => c.trans?.type).filter(t => t && t !== 'cut'))]; if (tset.length) steps.push('Transitions: ' + tset.map(t => TRANSITIONS[t].toLowerCase()).join(', '));

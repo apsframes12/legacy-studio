@@ -3,10 +3,15 @@
 import { uid, state, athleteFields, athleteName } from './store.js';
 import { TPL, defaults } from './templates.js';
 import { buildTape } from './tape.js';
+import { buildMicd } from './micd.js';
+import { buildTextPost } from './textpost.js';
+import { findSchool } from './letter.js';
 import { layout, totalDur, clipDur, FILTERS, TRANSITIONS } from './timeline.js';
 
 /* ---------- recipes: how each kind of sports edit is usually made ---------- */
 export const RECIPES = {
+  textpost: { noun: 'caption post', label: 'Clips with on-screen text', target: 25, pace: 'medium', trans: ['cut'], filter: 'none', zoom: 'none', slowmo: false, captions: 'none', music: 0.9, intro: null, outro: null, shake: false },
+  micd: { noun: "mic'd up video", label: "Mic'd up", target: 35, pace: 'speech', trans: ['cut'], filter: 'crisp', zoom: 'none', slowmo: true, captions: 'none', music: 0.15, intro: null, outro: null, shake: false },
   tape: { noun: 'workout tape', label: 'Workout tape (hype / cinematic)', target: 30, pace: 'beat', beatsPerCut: 2, trans: ['cut'], filter: 'turf', zoom: 'in', slowmo: true, captions: 'none', music: 1, intro: null, outro: null, shake: false },
   workout: { noun: 'workout edit', label: 'Workout / training', target: 30, pace: 'beat', beatsPerCut: 2, trans: ['cut', 'cut', 'cut', 'flash', 'cut', 'cut', 'zoom', 'cut'], filter: 'punch', zoom: 'punch', slowmo: true, captions: 'none', music: 0.9, intro: 'title', outro: null, shake: false },
   highlight: { noun: 'highlight reel', label: 'Highlight reel', target: 35, pace: 'medium', beatsPerCut: 4, trans: ['cut', 'whip', 'cut', 'flash', 'cut', 'zoom'], filter: 'punch', zoom: 'none', slowmo: true, captions: 'none', music: 0.85, intro: 'commit', outro: 'contact', statPops: true },
@@ -38,7 +43,8 @@ export function readRequest(text, ctx = {}) {
   const ath = (state.athletes || []).find(a => { const f = (a.first_name || '').toLowerCase(), l = (a.last_name || '').toLowerCase(), p = (a.preferred_name || '').toLowerCase(); return (l && s.includes(' ' + l)) || (f && l && s.includes(f + ' ' + l)) || (p && s.includes(' ' + p + ' ')); });
   if (ath) plan.athleteId = ath.id;
   // quoted text becomes the title
-  const q = String(text || '').match(/["“']([^"”']{2,60})["”']/); if (q) plan.title = q[1];
+  const q = String(text || '').match(/["“]([^"”]{2,200})["”]/); if (q) { plan.title = q[1].slice(0, 60); plan.hook = q[1]; }
+  plan._text = String(text || '');
   // style words
   for (const [k, v] of Object.entries(COLORS)) if (has(s, new RegExp(`\\b${k}\\b(?! ?(and white))`))) { if (!/black and white/.test(s) || k !== 'white') { plan.style.accent = v; break; } }
   if (has(s, /\b(black and white|b&w|bw|monochrome)\b/)) plan.filter = 'bw';
@@ -56,12 +62,14 @@ export function readRequest(text, ctx = {}) {
   const tplWords = [['letter', /\b(letter|farewell|goodbye|thank you (post|graphic|letter)|portal (announcement|letter))\b/], ['commit', /\b(commit|committed|commitment|signed with|signs with)\b/], ['portal', /\b(portal|transfer)\b/], ['offer', /\b(offer|offered)\b/], ['stats', /\b(stats?|stat line|recap|box score|game recap|yards|yds|touchdowns?)\b/], ['gameday', /\b(game ?day|matchup|kickoff|this friday|tonight)\b/], ['quote', /\b(quote|said)\b/], ['deal', /\b(nil|deal|partner|partnership|sponsor)\b/], ['news', /\b(breaking|news|announce|announcement|headline)\b/], ['list', /\b(top \d|list|ranking|best games)\b/], ['contact', /\b(contact|represented)\b/]];
   plan.template = (tplWords.find(([, re]) => has(s, re)) || [])[0] || null;
   // video recipe
-  const recWords = [['tape', /\b(tape|workout|training|gym|lift|lifting|weights|grind|off-?season|drills?|speed work|field work|conditioning)\b/], ['workout', /\b(practice)\b/], ['interview', /\b(interview|talking|podcast|presser|press conference|q&a|speech|explains)\b/], ['gameday', /\b(game ?day|hype the game|promo)\b/], ['commit', /\b(commit|committed|commitment) (video|reel|edit)\b/], ['hype', /\b(hype|aggressive|intense|crazy)\b/], ['cinematic', /\b(cinematic|movie|film look|moody)\b/], ['recap', /\b(recap|vlog|day in the life|behind the scenes|bts|long ?form|documentary)\b/], ['highlight', /\b(highlights?|mixtape|film|plays|reel)\b/]];
+  const recWords = [['textpost', /\b(text post|caption post|captions? (all|the whole|throughout|on the whole)|text (all the way|the whole|throughout|on screen)|on-?screen (text|caption)|text overlay|hook text|with a caption)\b/], ['micd', /\b(mic'?d[- ]?up|micd|mic[- ]up|miked up|wired up|mic'?d)\b/], ['tape', /\b(tape|workout|training|gym|lift|lifting|weights|grind|off-?season|drills?|speed work|field work|conditioning)\b/], ['workout', /\b(practice)\b/], ['interview', /\b(interview|talking|podcast|presser|press conference|q&a|speech|explains)\b/], ['gameday', /\b(game ?day|hype the game|promo)\b/], ['commit', /\b(commit|committed|commitment) (video|reel|edit)\b/], ['hype', /\b(hype|aggressive|intense|crazy)\b/], ['cinematic', /\b(cinematic|movie|film look|moody)\b/], ['recap', /\b(recap|vlog|day in the life|behind the scenes|bts|long ?form|documentary)\b/], ['highlight', /\b(highlights?|mixtape|film|plays|reel)\b/]];
   plan.recipe = (recWords.find(([, re]) => has(s, re)) || [])[0] || (plan.kind === 'long' ? 'recap' : 'highlight');
   if (has(s, /\b(remove|cut|take out)\b.*\b(silence|pauses|dead air|ums?)\b/)) plan.removeSilence = true;
   if (has(s, /\b(captions?|subtitles?|subs)\b/)) plan.captions = has(s, /\bpop|word by word|tiktok style\b/) ? 'pop' : has(s, /\bkaraoke|highlight(ed)? words?\b/) ? 'karaoke' : has(s, /\bbold|yellow|mrbeast\b/) ? 'bold' : has(s, /\bbox/) ? 'box' : 'clean';
   if (has(s, /\bno (captions?|subtitles?)\b/)) plan.captions = 'none';
   if (has(s, /\b(slow ?mo|slow motion)\b/)) plan.slowmo = true;
+  if (has(s, /\b(no talking|not talking|no words|effort|just (the )?sounds?|grunts?|breathing)\b/)) plan.micdMode = 'effort';
+  else if (has(s, /\b(talking|talks|saying|says|what he says|what she says|conversation)\b/)) plan.micdMode = 'talk';
   if (has(s, /\bno music\b/)) plan.music = 0;
   if (has(s, /\b(fast|quick|snappy|fast-paced)\b/)) plan.pace = 'fast';
   if (has(s, /\b(slow|chill|calm|smooth)\b/) && !plan.slowmo) plan.pace = 'slow';
@@ -182,7 +190,13 @@ export function buildVideo(project, plan, manifest) {
   let segs = [];
   // workout tape: its own builder cuts to the song's real beats and picks one of the rotating styles
   const tape = plan.recipe === 'tape' && clips.length ? buildTape(v, { clips, music, opt, plan, athName: ath ? athleteName(ath) : '' }) : null;
-  if (tape) { v.beats = beats ? beats.map(b => +(b - tape.musicIn).toFixed(3)).filter(b => b >= 0) : null; plan.tapeStyleUsed = tape.style.id; }
+  const micd = !tape && plan.recipe === 'micd' && clips.length ? buildMicd(v, { clips, music, opt, plan }) : null;
+  const team = findSchool(ath?.school?.name || ath?.school?.short_name || '');
+  const teamAccent = team ? ([team.c2, team.c1].find(c => c && c.toUpperCase() !== '#FFFFFF') || team.c1) : null;
+  const tpost = !tape && !micd && plan.recipe === 'textpost' && clips.length ? buildTextPost(v, { clips, music, opt, plan, ath, athName: ath ? athleteName(ath) : '', accent: plan.style?.accent || teamAccent || v.style?.accent }) : null;
+  if (tpost) { plan.textStyleUsed = tpost.style.id; }
+  else if (micd) { plan.micdStyleUsed = micd.style.id; plan.micdModeUsed = micd.mode; }
+  else if (tape) { v.beats = beats ? beats.map(b => +(b - tape.musicIn).toFixed(3)).filter(b => b >= 0) : null; plan.tapeStyleUsed = tape.style.id; }
   else if (explicit) {
     for (const sg of plan.segments) {
       const rec = typeof sg.clip === 'number' ? clips[sg.clip] : clips.find(c => c.id === sg.clip || c.name === sg.clip); if (!rec) continue;
@@ -239,13 +253,15 @@ export function buildVideo(project, plan, manifest) {
   if (opt.lower || plan.lower) { const first = vids[0]; const L = plan.lower || {}; if (first) v.text.push({ id: uid(), template: 'lower', data: { name: L.name || (ath ? athleteName(ath) : 'Name'), role: L.role || [ath?.position, ath?.school?.short_name].filter(Boolean).join(' · ') }, start: +(first._s + 0.4).toFixed(2), dur: 4 }); }
   // music
   const total = totalDur(v);
-  const mv = plan.music_volume ?? opt.music;
+  const mv = plan.music_volume ?? (micd ? micd.musicVolume : opt.music);
   if (music && mv > 0) v.audio.push({ id: uid(), asset: music.id, start: 0, in: tape ? tape.musicIn : (plan.music_in ?? firstStrongBeat(music)), volume: Math.min(1, mv), fadeOut: 1.2, duck: vids.some(c => c.speech), end: total });
   // captions
-  const cap = plan.captions ?? opt.captions;
+  let cap = plan.captions ?? opt.captions;
+  if (micd && cap && cap !== 'none' && (cap === 'clean' || !plan.captions)) cap = 'chunk';
+  if (tpost && !/subtitle|word by word/i.test(plan._text || '')) cap = 'none'; // the on-screen text is the caption // mic'd up captions only when asked, in the short bold style
   v.captions = { ...(v.captions || {}), style: cap && cap !== 'none' ? cap : (v.captions?.style || 'clean'), on: !!(cap && cap !== 'none') };
   v.captions.words = v.captions.words || [];
-  return { needsCaptions: v.captions.on && vids.some(c => c.speech), clips: clips.length, music: !!music, total, tape: tape?.style.label || null };
+  return { needsCaptions: v.captions.on && vids.some(c => c.speech), clips: clips.length, music: !!music, total, tape: tape?.style.label || null, textpost: tpost ? `${tpost.style.label}${tpost.lines > 1 ? `, ${tpost.lines} lines of text` : ''}` : null, micd: micd ? `${micd.style.label}, ${micd.mode === 'talk' ? 'keeping what the player says' : 'effort sounds only'}` : null };
 }
 function firstStrongBeat(music) { const d = music?.an?.downbeats; return d?.length ? Math.max(0, d[0] - 0.02) : 0; }
 
