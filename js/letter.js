@@ -3,9 +3,9 @@
 // that changes from player to player, so two players never get the same graphic.
 // Rotation: each new letter takes a layout that wasn't used in the last 4 letters on this device.
 // (no imports from templates.js: templates.js imports this file, so it keeps its own small helpers)
-function setSpacing(ctx, px) { if ('letterSpacing' in ctx) ctx.letterSpacing = px + 'px'; }
+export function setSpacing(ctx, px) { if ('letterSpacing' in ctx) ctx.letterSpacing = px + 'px'; }
 function photoFilter(fx = {}) { const p = []; if (fx.bw) p.push('grayscale(1)'); if (fx.bright) p.push(`brightness(${1 + fx.bright / 100})`); if (fx.contrast) p.push(`contrast(${1 + fx.contrast / 100})`); if (fx.sat) p.push(`saturate(${1 + fx.sat / 100})`); return p.join(' '); }
-function cover(ctx, img, x, y, w, h, fx = {}, extraScale = 1) {
+export function cover(ctx, img, x, y, w, h, fx = {}, extraScale = 1) {
   if (!img) return false;
   const iw = img.videoWidth || img.naturalWidth || img.width, ih = img.videoHeight || img.naturalHeight || img.height; if (!iw || !ih) return false;
   const sc = Math.max(w / iw, h / ih) * (fx.zoom || 1) * extraScale, dw = iw * sc, dh = ih * sc;
@@ -13,7 +13,7 @@ function cover(ctx, img, x, y, w, h, fx = {}, extraScale = 1) {
   ctx.drawImage(img, x + (w - dw) * (fx.x ?? 0.5), y + (h - dh) * (fx.y ?? 0.4), dw, dh); ctx.restore(); return true;
 }
 let NOISE = null;
-function grain(ctx, W, H, amt = 0.07) {
+export function grain(ctx, W, H, amt = 0.07) {
   if (!NOISE) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); NOISE = c; }
   ctx.save(); ctx.globalAlpha = amt; ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = ctx.createPattern(NOISE, 'repeat'); ctx.fillRect(0, 0, W, H); ctx.restore();
 }
@@ -117,19 +117,19 @@ export function findSchool(s) {
 function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 function rng(seed) { let a = hash(seed); return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const pick = (r, arr) => arr[Math.floor(r() * arr.length) % arr.length];
-function rgb(hex) { const h = String(hex || '#ffffff').replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-const rgba = (hex, a) => { const [r, g, b] = rgb(hex); return `rgba(${r},${g},${b},${a})`; };
-function lum(hex) { const [r, g, b] = rgb(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; }
-function sat(hex) { const c = rgb(hex).map(v => v / 255); const mx = Math.max(...c), mn = Math.min(...c); return mx === 0 ? 0 : (mx - mn) / mx; }
-function mix(a, b, t) { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
-function lg(ctx, x0, y0, x1, y1, stops) { const g = ctx.createLinearGradient(x0, y0, x1, y1); for (const [o, c] of stops) g.addColorStop(o, c); return g; }
+export function rgb(hex) { const h = String(hex || '#ffffff').replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+export const rgba = (hex, a) => { const [r, g, b] = rgb(hex); return `rgba(${r},${g},${b},${a})`; };
+export function lum(hex) { const [r, g, b] = rgb(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; }
+export function sat(hex) { const c = rgb(hex).map(v => v / 255); const mx = Math.max(...c), mn = Math.min(...c); return mx === 0 ? 0 : (mx - mn) / mx; }
+export function mix(a, b, t) { const A = rgb(a), B = rgb(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+export function lg(ctx, x0, y0, x1, y1, stops) { const g = ctx.createLinearGradient(x0, y0, x1, y1); for (const [o, c] of stops) g.addColorStop(o, c); return g; }
 function rg(ctx, x, y, r, stops) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); for (const [o, c] of stops) g.addColorStop(o, c); return g; }
 const ease = x => 1 - Math.pow(1 - x, 3);
 function anim(s, t) { const still = t == null || s.motion === 'none'; const k = s.motion === 'subtle' ? 0.7 : 1; return { still, p(st, d = 0.5) { if (still) return 1; const x = (t - st * k) / (d * k); return x <= 0 ? 0 : x >= 1 ? 1 : ease(x); } }; }
 
 const ALPHA = new WeakMap();
 // true when the photo is a cutout (transparent background), e.g. an iPhone "lift subject" PNG
-function isCutout(im) {
+export function isCutout(im) {
   if (!im) return false;
   if (ALPHA.has(im)) return ALPHA.get(im);
   let out = false;
@@ -141,10 +141,10 @@ function isCutout(im) {
   } catch { out = false; }
   ALPHA.set(im, out); return out;
 }
-const dims = im => [im.videoWidth || im.naturalWidth || im.width, im.videoHeight || im.naturalHeight || im.height];
+export const dims = im => [im.videoWidth || im.naturalWidth || im.width, im.videoHeight || im.naturalHeight || im.height];
 
 // A photo faded into the background on the sides you choose. fade = { l, r, t, b } as fractions of the box.
-function fadedPhoto(ctx, im, x, y, w, h, fx = {}, fade = {}, focus = {}) {
+export function fadedPhoto(ctx, im, x, y, w, h, fx = {}, fade = {}, focus = {}) {
   if (!im || w < 2 || h < 2) return;
   const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h);
   const o = c.getContext('2d');
@@ -158,7 +158,7 @@ function fadedPhoto(ctx, im, x, y, w, h, fx = {}, fade = {}, focus = {}) {
   ctx.drawImage(c, x, y);
 }
 // A cutout fitted to a height, standing on the bottom edge at center x.
-function cutout(ctx, im, cx, bottom, h, { maxW = Infinity, shadow = '#000', fx = {}, minX = -Infinity, maxX = Infinity } = {}) {
+export function cutout(ctx, im, cx, bottom, h, { maxW = Infinity, shadow = '#000', fx = {}, minX = -Infinity, maxX = Infinity } = {}) {
   if (!im) return null;
   const [iw, ih] = dims(im); if (!iw) return null;
   let sc = h * (fx.zoom || 1) / ih; if (iw * sc > maxW) sc = maxW / iw;
@@ -168,7 +168,7 @@ function cutout(ctx, im, cx, bottom, h, { maxW = Infinity, shadow = '#000', fx =
   ctx.drawImage(im, x, y, w, hh); ctx.restore();
   return { x, y, w, h: hh };
 }
-function logoOr(ctx, im, x, y, size, team, schoolTxt, color, align = 'left') {
+export function logoOr(ctx, im, x, y, size, team, schoolTxt, color, align = 'left') {
   if (im) {
     const [iw, ih] = dims(im); const sc = Math.min(size * 1.5 / iw, size / ih); const w = iw * sc, h = ih * sc;
     const lx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
@@ -180,7 +180,7 @@ function logoOr(ctx, im, x, y, size, team, schoolTxt, color, align = 'left') {
   ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = color; ctx.fillText(label, x, y + size * 0.18);
   ctx.restore(); return size * 0.7;
 }
-function signature(ctx, name, x, y, maxW, px, font, color, { angle = -0.05, align = 'left', glow = false } = {}) {
+export function signature(ctx, name, x, y, maxW, px, font, color, { angle = -0.05, align = 'left', glow = false } = {}) {
   if (!name) return;
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
   let size = px; ctx.font = `400 ${Math.round(size)}px "${font}",cursive`;
