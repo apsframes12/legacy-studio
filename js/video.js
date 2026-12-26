@@ -80,7 +80,7 @@ export function videoManual(el, E) {
   el.className = 'ed video';
   el.innerHTML = `
   <aside class="l">
-    <div class="panel"><h3>media <button class="btn xs" data-import>${ICON.plus} Add files</button></h3>
+    <div class="panel"><h3>media <span class="row" style="gap:4px"><button class="btn xs" data-import>${ICON.plus} Add files</button><button class="btn xs" data-song title="An MP3, or a video to take its sound from">♪ Add song</button></span></h3>
       <div class="drop" data-drop>Drop clips, photos or music here</div>
       <div class="layers" data-bin></div></div>
     <div class="panel"><h3>add to the edit</h3>
@@ -147,6 +147,15 @@ export function videoManual(el, E) {
     else if (r.kind === 'audio') { layout(V); const T = Math.max(totalDur(V), 1); V.audio.push({ id: uid(), asset: r.id, start: 0, in: 0, volume: 0.8, fadeOut: 1.2, end: Math.min(T, r.dur || T) }); if (r.an?.beats) V.beats = r.an.beats; }
     commit(); renderTl(); player.redraw(); if (!quiet) toast('Added to the timeline');
   }
+  $('[data-song]', el).onclick = async () => {
+    const files = await pickMedia('audio/*,video/*', false, { athleteId: P.athlete_id }); if (!files.length) return;
+    const bz = busy($('.stage', el), files.some(f => !/^audio/.test(f.type)) ? 'Taking the sound out of the video' : 'Adding the song');
+    try {
+      const [id] = await A.importSongs(files, V.assets); const r = V.assets[id];
+      await analyzeAsset(id, V.assets).catch(() => { }); if (r.an?.beats) V.beats = r.an.beats;
+      V.audio = []; addAsset(r, true); E.dirty(); renderBin(); renderTl(); toast(r.an?.bpm ? `Song added, about ${r.an.bpm} BPM` : 'Song added');
+    } catch (e) { toast(e.message); } finally { bz.done(); }
+  };
   $('[data-import]', el).onclick = async () => importAndAdd(await pickMedia('video/*,image/*,audio/*', true, { athleteId: P.athlete_id }), false);
   const dz = $('[data-drop]', el);
   dz.onclick = async () => importAndAdd(await pickMedia('video/*,image/*,audio/*', true, { athleteId: P.athlete_id }), true);
@@ -322,6 +331,7 @@ export function videoManual(el, E) {
       ${cap.words?.length ? `<p class="hint">${cap.words.length} words. <a href="#" data-editwords style="text-decoration:underline">Fix words</a> · <a href="#" data-srt style="text-decoration:underline">Download .srt</a></p>` : ''}</div>`;
     html += `<div class="panel"><h3>export</h3>
       <button class="btn hot" data-export ${canExportVideo() ? '' : 'disabled'}>${ICON.down} Export MP4</button>
+      ${V.audio.length ? `<button class="btn" data-export-nomusic ${canExportVideo() ? '' : 'disabled'} title="Same cuts, without the song, so you can add a trending sound in Instagram">${ICON.down} Export without the song</button>` : ''}
       ${canExportVideo() ? '' : '<p class="hint">Exporting needs Chrome, Edge or Safari on a computer.</p>'}
       <button class="btn" data-armv>Send to Legacy ARM content queue</button>
       <button class="btn sm ghost" data-backup>Back up clips to the cloud (under 50 MB each)</button></div>`;
@@ -369,6 +379,7 @@ export function videoManual(el, E) {
     const ew = $('[data-editwords]', r); if (ew) ew.onclick = async e => { e.preventDefault(); const v = await form('Fix caption words', [{ id: 't', label: 'One word per line keeps the timing. Change spellings, names and slang here.', type: 'textarea', rows: 12, value: cap.words.map(w => w.w).join('\n') }]); if (!v) return; const ws = v.t.split('\n'); cap.words = cap.words.map((w, i) => ({ ...w, w: (ws[i] ?? w.w).trim() })).filter(w => w.w); cap._ph = null; commit(); player.redraw(); };
     const sr = $('[data-srt]', r); if (sr) sr.onclick = e => { e.preventDefault(); download(new Blob([toSrt(cap.words, cap.style)], { type: 'text/plain' }), slug(P.title) + '.srt'); };
     $('[data-export]', r).onclick = () => runExport();
+    const nm = $('[data-export-nomusic]', r); if (nm) nm.onclick = () => runExport(false, { noMusic: true });
     $('[data-armv]', r).onclick = async () => {
       if (!P.athlete_id) return toast('Pick an athlete for this project first (top bar). Legacy ARM files posts under an athlete.');
       const b = E.lastExport || await runExport(true); if (!b) return;
@@ -384,15 +395,15 @@ export function videoManual(el, E) {
     finally { bz.done(); }
   }
   E.autoCaptions = runAutoCaptions;
-  async function runExport(quiet) {
+  async function runExport(quiet, { noMusic = false } = {}) {
     if (!V.main.length) { toast('Add a clip first'); return null; }
     const miss = await A.preload(V.assets); if (miss.length) { toast(`Can't find ${miss[0].name} on this computer. Add it again from the media list.`); return null; }
     player.pause();
     const ctl = new AbortController(); const bz = busy($('.stage', el), 'Exporting your video'); bz.cancel(() => ctl.abort());
     try {
-      const b = await exportVideo(V, V.assets, A.img(V.assets), { signal: ctl.signal, onProgress: (p, m) => bz.set(p, m) });
+      const b = await exportVideo(V, V.assets, A.img(V.assets), { signal: ctl.signal, includeMusic: !noMusic, onProgress: (p, m) => bz.set(p, m) });
       E.lastExport = b; forgetInputs();
-      if (!quiet) download(b, slug(P.title) + '.mp4');
+      if (!quiet) download(b, slug(P.title) + (noMusic ? '-no-music' : '') + '.mp4');
       toast(`Exported ${(b.size / 1048576).toFixed(1)} MB`); return b;
     } catch (e) { if (e.message !== 'cancelled') { console.error(e); toast('Export stopped: ' + (e.message || e)); } return null; }
     finally { bz.done(); }

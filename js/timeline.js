@@ -11,6 +11,9 @@ export const FILTERS = {
   film: { label: 'Film', f: 'contrast(1.1) saturate(.82) sepia(.12)', grain: 0.12, vignette: 0.45 },
   night: { label: 'Night game', f: 'brightness(.88) contrast(1.28) saturate(.75)', tint: ['#00c2b8', 0.10], vignette: 0.5 },
   gold: { label: 'Golden hour', f: 'sepia(.35) saturate(1.35) contrast(1.05) brightness(1.04)', vignette: 0.3 },
+  turf: { label: 'Turf (bright, punchy)', f: 'contrast(1.12) saturate(1.38) brightness(1.04)', tint: ['#ffb347', 0.05] },
+  crisp: { label: 'Crisp', f: 'contrast(1.16) saturate(1.22) brightness(1.02)', tint: ['#3da9ff', 0.04] },
+  warmpop: { label: 'Warm pop', f: 'contrast(1.1) saturate(1.3) sepia(.08) brightness(1.03)', vignette: 0.18 },
   vhs: { label: 'VHS', f: 'saturate(1.45) contrast(1.12)', rgb: 4, scan: true, grain: 0.1 }
 };
 export const TRANSITIONS = {

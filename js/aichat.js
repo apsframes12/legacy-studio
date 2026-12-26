@@ -41,6 +41,7 @@ export function aiView(el, E) {
         <div class="composer">
           <div class="assets" data-assets></div>
           <div class="box"><textarea rows="1" data-in placeholder="${vid ? 'e.g. make a 30 second workout edit, fast cuts on the beat, punchy colors' : P.kind === 'carousel' ? 'e.g. portal profile carousel for this athlete, red accent' : 'e.g. commitment graphic to Texas Tech, gold accent'}"></textarea>
+            ${vid ? `<button class="btn ghost iconbtn" data-song title="Add a song: an MP3, or a video to take its sound from" style="font-size:17px">♪</button>` : ''}
             <button class="btn ghost iconbtn" data-attach title="Add clips, photos or music">${ICON.clip}</button>
             <button class="btn hot iconbtn" data-send title="Send">${ICON.send}</button></div>
           <div class="row" data-sugg></div>
@@ -79,6 +80,7 @@ export function aiView(el, E) {
     if (a === 'manual') E.setMode('manual');
     else if (a === 'attach') attach();
     else if (a === 'export') { E.setMode('manual'); setTimeout(() => vid ? E.exportVideo?.() : $('[data-png]')?.click(), 400); }
+    else if (a === 'export_nomusic') { E.setMode('manual'); setTimeout(() => E.exportVideo?.(false, { noMusic: true }), 400); }
     else if (a === 'play') { player?.seek(0); player?.play(); }
     else if (a === 'captions') runCaptions();
     else if (a === 'keyhelp') keyHelp();
@@ -100,6 +102,13 @@ export function aiView(el, E) {
     catch (e) { toast(e.message); } finally { bz.done(); }
   }
   $('[data-attach]', el).onclick = () => attach();
+  const songBtn = $('[data-song]', el);
+  if (songBtn) songBtn.onclick = async () => {
+    const files = await pickMedia('audio/*,video/*', false, { athleteId: P.athlete_id }); if (!files.length) return;
+    const bz = busy($('.stage', el), files.some(f => !/^audio/.test(f.type)) ? 'Taking the sound out of the video' : 'Adding the song');
+    try { for (const r of Object.values(D.assets)) if (r.kind === 'audio') delete D.assets[r.id]; const [sid] = await A.importSongs(files, D.assets); (D.audio || []).forEach(a => { a.asset = sid; a.in = 0; }); E.dirty(); renderAssets(); toast('Song added. Tell me the edit and I\'ll cut it to the beat.'); }
+    catch (e) { toast(e.message); } finally { bz.done(); }
+  };
   el.addEventListener('dragover', e => e.preventDefault());
   el.addEventListener('drop', e => { e.preventDefault(); attach([...e.dataTransfer.files]); });
 
@@ -206,6 +215,7 @@ export function aiView(el, E) {
       const vids = D.main.filter(c => c.type === 'video'), cards = D.main.filter(c => c.type === 'card');
       const music = D.audio[0] ? D.assets[D.audio[0].asset] : null;
       steps.push(`${R.label}: ${b.total.toFixed(1)}s long, ${D.size === '9x16' ? 'vertical' : D.size === '16x9' ? 'horizontal' : D.size}`);
+      if (b.tape) steps.push(`Workout tape style: ${b.tape} (the next tape gets a different one)`);
       steps.push(`${vids.length} shots from ${b.clips} clip${b.clips === 1 ? '' : 's'}${music?.an?.bpm ? `, cut to ${music.name} at ${music.an.bpm} BPM` : ''}`);
       const tset = [...new Set(D.main.slice(1).map(c => c.trans?.type).filter(t => t && t !== 'cut'))]; if (tset.length) steps.push('Transitions: ' + tset.map(t => TRANSITIONS[t].toLowerCase()).join(', '));
       const look = vids[0]?.fx?.filter; if (look && look !== 'none') steps.push('Look: ' + FILTERS[look].label.toLowerCase());
@@ -249,7 +259,7 @@ export function aiView(el, E) {
       if (vid) { player.redraw(); if (r.plan) { player.seek(0); setTimeout(() => player.play(), 300); } } else paint();
     }
     E.dirty();
-    const acts = res.acts || (vid ? [['play', 'Play from the start'], ['manual', 'Fine-tune in Timeline'], ['export', 'Export MP4']] : [['manual', 'Fine-tune in Manual'], ['export', 'Download']]);
+    const acts = res.acts || (vid ? [['play', 'Play from the start'], ['manual', 'Fine-tune in Timeline'], ['export', 'Export MP4'], ...(D.audio?.length ? [['export_nomusic', 'Export without the song']] : [])] : [['manual', 'Fine-tune in Manual'], ['export', 'Download']]);
     say(reply, steps, acts); suggs();
   }
   async function runCaptions(quiet) {

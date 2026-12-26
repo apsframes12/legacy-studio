@@ -122,7 +122,7 @@ export async function mixAudio(v, manifest, { sampleRate = 48000, channels = 2, 
 }
 
 /* ---------- full video export ---------- */
-export async function exportVideo(v, manifest, img, { onProgress, signal, fps } = {}) {
+export async function exportVideo(v, manifest, img, { onProgress, signal, fps, includeMusic = true } = {}) {
   const [W, H] = dims(v); fps = fps || v.fps || 30;
   const dur = totalDur(v); layout(v);
   const nFrames = Math.max(1, Math.round(dur * fps));
@@ -141,7 +141,7 @@ export async function exportVideo(v, manifest, img, { onProgress, signal, fps } 
     iters.set(c.id, sink.canvasesAtTimestamps(needs.get(c.id))[Symbol.asyncIterator]());
   }
   onProgress?.(0.02, 'Mixing sound');
-  const audio = await mixAudio(v, manifest, { signal });
+  const audio = await mixAudio(v, manifest, { signal, includeMusic });
   const acodec = audio ? await ensureAac() : null;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });

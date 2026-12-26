@@ -517,6 +517,26 @@ export const TEMPLATES = [
   },
   /* ---------- video overlays (transparent) ---------- */
   {
+    // white flash card with the player's name set wide, like the name drop in Avy's workout tape reference
+    id: 'namecard', name: 'Name card (white)', group: 'overlay', card: true,
+    fields: [{ id: 'name', label: 'Name', type: 'text' }, { id: 'sub', label: 'Small line under', type: 'text' }],
+    sample: { name: 'Isaiah Cole', sub: '' },
+    draw(ctx, W, H, d, s, t) {
+      const u = Math.min(W, H) / 1080, a = anim(s, t);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+      const txt = UP(d.name || 'Name');
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      setSpacing(ctx, 14 * u);
+      const px = fitPx(ctx, txt, q => `400 ${Math.round(q)}px "Archivo Black",Impact,sans-serif`, W * 0.62, 64 * u);
+      ctx.font = `400 ${Math.round(px)}px "Archivo Black",Impact,sans-serif`;
+      const jit = a.still ? 0 : (1 - a.p(0, 0.35)) * 18 * u;
+      ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillText(txt, W / 2 + 6 * u + jit, H / 2 + 3 * u);
+      ctx.fillStyle = '#0b0b0c'; ctx.fillText(txt, W / 2 - jit * 0.5, H / 2);
+      if (d.sub) { setSpacing(ctx, 6 * u); ctx.font = mf(20 * u, 700); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText(UP(d.sub), W / 2, H / 2 + px * 0.9); }
+      setSpacing(ctx, 0); ctx.textAlign = 'left';
+    }
+  },
+  {
     id: 'title', name: 'Title card', group: 'overlay', card: true,
     fields: [{ id: 'kicker', label: 'Kicker', type: 'text' }, { id: 'headline', label: 'Title', type: 'text' }, { id: 'sub', label: 'Line under', type: 'text' }, { id: 'dim', label: 'Darken video', type: 'check', def: true }],
     sample: { kicker: 'Day 1', headline: 'Leg day', sub: 'Off-season grind' },

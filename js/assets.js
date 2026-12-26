@@ -134,3 +134,30 @@ export async function videoThumb(id, manifest, at = 0.5) {
     return rec.thumb;
   } catch { return null; } finally { v.removeAttribute('src'); v.load(); }
 }
+
+/* ---------- songs: an MP3/M4A as is, or the sound pulled out of a video (MP4, MOV) ---------- */
+// The sound is copied out without re-encoding when it can be (fast, same quality), so a 100 MB video becomes a few MB.
+export async function songFile(file) {
+  if (kindOf(file.type, file.name) === 'audio') return file;
+  if (kindOf(file.type, file.name) !== 'video') throw new Error('That file isn\'t a song or a video.');
+  const base = String(file.name || 'song').replace(/\.[a-z0-9]+$/i, '');
+  const mb = await import('mediabunny');
+  const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+  const track = await input.getPrimaryAudioTrack().catch(() => null);
+  if (!track) throw new Error(`${file.name} has no sound to use.`);
+  try {
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
+    const conv = await mb.Conversion.init({ input, output, video: { discard: true } });
+    if (!conv.isValid) throw new Error('not valid');
+    await conv.execute();
+    return new File([output.target.buffer], base + ' (sound).m4a', { type: 'audio/mp4' });
+  } catch (e) {
+    console.warn('sound copy failed, using the video file as the song', e);
+    return new File([file], base + ' (sound).mp4', { type: 'audio/mp4' }); // browsers play a video's sound as audio
+  }
+}
+export async function importSongs(files, manifest, opts) {
+  const out = [];
+  for (const f of files) out.push(await songFile(f));
+  return importFiles(out, manifest, opts);
+}
