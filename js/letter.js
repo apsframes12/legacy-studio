@@ -259,7 +259,7 @@ function parseLetter(txt) {
 
 /* ---------- rich text: wrap words with highlight runs, fit to a box ---------- */
 function layout(ctx, paras, { w, h, font, upper, lh = 1.32, gap = 0.9, maxPx, minPx = 14, hlLevels }) {
-  const toks = paras.map(p => { const words = []; for (const s of p) { const t = upper ? s.t.toUpperCase() : s.t; const hl = hlLevels.includes(s.lv); t.split(/(\s+)/).forEach(x => { if (x === '') return; if (/^\s+$/.test(x)) words.push({ sp: true }); else words.push({ t: x, hl, lv: s.lv }); }); } return words; });
+  const toks = paras.map(p => { const words = []; words.noGap = !!p.noGap; for (const s of p) { const t = upper ? s.t.toUpperCase() : s.t; const hl = hlLevels.includes(s.lv); t.split(/(\s+)/).forEach(x => { if (x === '') return; if (/^\s+$/.test(x)) words.push({ sp: true }); else words.push({ t: x, hl, lv: s.lv }); }); } return words; });
   let px = maxPx, out;
   for (; px >= minPx; px -= Math.max(1, px * 0.035)) {
     out = build(px); if (out.height <= h) break;
@@ -269,13 +269,13 @@ function layout(ctx, paras, { w, h, font, upper, lh = 1.32, gap = 0.9, maxPx, mi
   function build(px) {
     const lines = []; let y = 0;
     toks.forEach((words, pi) => {
-      if (pi) y += px * gap;
+      if (pi && !words.noGap) y += px * gap;
       let line = [], x = 0, pendingSp = false;
       ctx.font = font(px, false); const spW = ctx.measureText(' ').width;
       const flush = () => { lines.push({ runs: line, y, pi, w: x }); y += px * lh; line = []; x = 0; };
       for (const wd of words) {
         if (wd.sp) { pendingSp = !!line.length; continue; }
-        ctx.font = font(px, wd.hl); const ww = ctx.measureText(wd.t).width;
+        ctx.font = font(px, wd.hl, wd.lv); const ww = ctx.measureText(wd.t).width;
         const add = (pendingSp ? spW : 0) + ww;
         if (x + add > w && line.length) { flush(); pendingSp = false; }
         const sx = x + (pendingSp && line.length ? spW : 0);
@@ -287,7 +287,7 @@ function layout(ctx, paras, { w, h, font, upper, lh = 1.32, gap = 0.9, maxPx, mi
     return { px, lines, height };
   }
 }
-function drawText(ctx, L, x0, y0, { font, color, hl, mode, align = 'left', boxW, a, start = 0.35 }) {
+function drawText(ctx, L, x0, y0, { font, color, hl, mode, align = 'left', boxW, a, start = 0.35, thick = 0 }) {
   ctx.save(); ctx.textBaseline = 'alphabetic';
   const np = Math.max(1, (L.lines.at(-1)?.pi ?? 0) + 1);
   for (const ln of L.lines) {
@@ -296,8 +296,9 @@ function drawText(ctx, L, x0, y0, { font, color, hl, mode, align = 'left', boxW,
     const off = align === 'right' ? boxW - ln.w : align === 'center' ? (boxW - ln.w) / 2 : 0;
     const by = y0 + ln.y + L.px * 0.86 + (1 - p) * L.px * 0.6;
     for (const r of ln.runs) {
-      ctx.font = font(L.px, r.hl); ctx.fillStyle = r.hl && mode !== 'underline' ? hl : color;
+      ctx.font = font(L.px, r.hl, r.lv); ctx.fillStyle = r.hl && mode !== 'underline' ? hl : color;
       ctx.fillText(r.t, x0 + off + r.x, by);
+      if (thick) { ctx.lineWidth = thick * L.px; ctx.strokeStyle = ctx.fillStyle; ctx.strokeText(r.t, x0 + off + r.x, by); }
     }
     if (mode === 'underline') {
       const hs = ln.runs.filter(r => r.hl); if (hs.length) { const sx = hs[0].x, ex = hs.at(-1).x + hs.at(-1).w; ctx.fillStyle = hl; ctx.fillRect(x0 + off + sx, by + L.px * 0.16, ex - sx, Math.max(2, L.px * 0.07)); }
@@ -306,77 +307,106 @@ function drawText(ctx, L, x0, y0, { font, color, hl, mode, align = 'left', boxW,
   void np; ctx.restore();
 }
 
-/* ---------- looks ---------- */
-const BODY = [
-  { f: '"Barlow Condensed"', w: 600, hw: 800, lh: 1.34, k: 0.4 },
-  { f: 'Oswald', w: 500, hw: 700, lh: 1.42, k: 0.6 },
-  { f: '"Bebas Neue"', w: 400, hw: 400, lh: 1.26, k: 1.2 }
-];
-const SIGS = ['Mrs Saint Delafield', 'Allura', 'Herr Von Muellerhoff', 'Monsieur La Doulaise'];
+/* ---------- the four letter designs ----------
+   Rebuilt Dec 26 to match Avy's references exactly. Three of them are the letters made for his clients
+   (Ben Beymer / Maryland, DeAngelo Bowden / USF, Kasen Long / Utah State): same layout, type, sizes and finish,
+   only the photos, names, school and colors change. The fourth follows the Baylor (DJ Lagway) reference loosely.
+   All positions are measured on a 1080 x 1350 canvas. */
 export const LAYOUTS = [
-  { id: 'column', label: 'Text left, photo right' },
+  { id: 'stack', label: 'Text left, photo right, two cutouts' },
   { id: 'mirror', label: 'Photo left, text right' },
-  { id: 'overlay', label: 'Letter on top, photo below' },
-  { id: 'paper', label: 'Paper note over photo' },
-  { id: 'band', label: 'School color band' }
+  { id: 'duo', label: 'Crowd photo in school color, cutouts right' },
+  { id: 'typed', label: 'Typewriter letter over the photo' }
 ];
-const LAYOUT_OF = Object.fromEntries(LAYOUTS.flatMap(l => [[l.id, l.id], [l.label, l.id]]));
+// older saved projects used these names
+const LAYOUT_OF = Object.fromEntries([...LAYOUTS.flatMap(l => [[l.id, l.id], [l.label, l.id]]),
+  ['column', 'stack'], ['Text left, photo right', 'stack'], ['Photo left, text right', 'mirror'], ['overlay', 'typed'], ['Letter on top, photo below', 'typed'], ['paper', 'duo'], ['Paper note over photo', 'duo'], ['band', 'stack'], ['School color band', 'stack']]);
 
 function colors(d, s) {
   const team = findSchool(d.school);
   const useTeam = d.teamColors !== false && team;
   let c1 = useTeam ? team.c1 : (d.c1 || s.accent || '#1b1b1b');
   let c2 = useTeam ? team.c2 : (d.c2 || '#ffffff');
-  // highlight color: the accent if it reads on a dark background, else white with an underline or weight
   const hlCol = lum(c2) > 0.42 && sat(c2) > 0.25 ? c2 : lum(c1) > 0.35 && sat(c1) > 0.35 ? c1 : '#ffffff';
-  const deep = mix(c1, '#050506', lum(c1) > 0.3 ? 0.78 : 0.55);
+  const deep = mix(c1, '#050506', lum(c1) > 0.3 ? 0.8 : 0.5);
   return { team, c1, c2, hl: hlCol, plainHl: hlCol === '#ffffff', deep };
 }
 
-function backdrop(ctx, W, H, C, r, im2, fx2, kind) {
+/* each design's own wording, from its reference letter; {S} school, {N} fan base, {C} city, {Y} years */
+const cap1 = x => x ? x[0].toUpperCase() + x.slice(1) : x;
+function yearsText(n, digits) {
+  const v = parseInt(String(n || '').replace(/\D/g, ''), 10); if (!v) return '';
+  return `${digits || !NUM[v] ? v : NUM[v]} ${v === 1 ? 'year' : 'years'} of eligibility remaining`;
+}
+function designWords(lay, d, team) {
+  const full = cap1(d.schoolFull || team?.full || d.school || 'my school'), short = team?.name || d.school || 'my school';
+  const N = d.nation, C = d.city;
+  const P = (...runs) => runs.map(([t, lv]) => ({ t, lv: lv || 0 }));
+  if (lay === 'stack') {
+    const y = yearsText(d.years, false);
+    return [P(['First, I want to thank God', 1], [', my family, and everyone who has supported me on this journey.']),
+      P([`To ${full}:`, 1], [' Thank you for the opportunity to compete, and to my coaches and teammates for pushing me to get better every single day.']),
+      N ? P([`To ${N}`, 1], [` \u2014 Thank you for your support. I\u2019ll always be grateful for my time in ${C || short}.`]) : P(['To the fans', 1], [` \u2014 Thank you for your support. I\u2019ll always be grateful for my time at ${short}.`]),
+      P(['With that being said, '], [`I will be entering the transfer portal${y ? ' with ' + y : ''}.`, 2])];
+  }
+  if (lay === 'mirror') {
+    const y = yearsText(d.years, false);
+    return [P(['First, I want to thank God', 1], [' for every opportunity He has given me and for carrying me through this journey.']),
+      P([`To ${full}:`, 1], [' Thank you for the opportunity to compete and grow. To my coaches and teammates, thank you for pushing me to get better every single day.']),
+      P([`To ${N || 'the fans'}`, 1], [` \u2014 Thank you for the love and support during my time in ${C || short}. I\u2019m grateful to have been a part of this program.`]),
+      P(['With that being said, '], [`I will be entering the transfer portal${y ? ' with ' + y : ''}.`, 2])];
+  }
+  if (lay === 'duo') {
+    const y = yearsText(d.years, true);
+    const ann = P([`I will be entering the transfer portal${y ? ' with ' + y : ''}.`, 2]); ann.noGap = true;
+    return [P(['First and foremost, I want to thank God for blessing me with the ability to play the game I love.']),
+      P(['To my teammates \u2014 the brotherhood we built in that locker room is something I\u2019ll carry forever. To my coaches, thank you for pushing me and helping me grow as a player and as a man.']),
+      P([`To ${N ? N + (C ? ` and the ${C} community` : '') : C ? `the ${C} community` : 'the fans'}, thank you for showing up every Saturday and making this place feel like home. I\u2019ll always be grateful for my time at ${short}.`]),
+      P(['With that being said,']), ann];
+  }
+  // typed (Baylor reference)
+  const y = yearsText(d.years, false);
+  const sign = P(['With gratitude,']), nm = P([[d.first, d.last].filter(Boolean).join(' ') || 'Player Name']); nm.noGap = true;
+  return [P([`To ${full},`, 2]), P(['First and foremost, I thank God for His continued blessings and guidance.']),
+    P([`To my teammates, coaches, staff, and the entire ${short} community, thank you for the love, support, and memories. I will forever be grateful for my time${C ? ' in ' + C : ''}.`]),
+    P([`After much prayer and consideration, I have decided to enter the transfer portal${y ? ' with ' + y : ''}.`, 2], [' I\u2019m excited for what God has in store for my next chapter.']),
+    sign, nm];
+}
+
+function smoke(ctx, W, H, C, r, cx, cy) {
   ctx.fillStyle = C.deep; ctx.fillRect(0, 0, W, H);
-  if (im2) {
-    ctx.save(); cover(ctx, im2, 0, 0, W, H, { ...fx2, bw: true, contrast: 10 }); ctx.restore();
-    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = mix(C.c1, '#000', 0.2); ctx.fillRect(0, 0, W, H); ctx.restore();
-    ctx.fillStyle = rgba(C.deep, 0.55); ctx.fillRect(0, 0, W, H);
-    return;
-  }
-  // smoke: soft clouds of the team color, placed by the seed
-  const n = 5 + Math.floor(r() * 3);
-  for (let i = 0; i < n; i++) {
-    const x = W * (0.15 + r() * 0.9), y = H * (r() * 1.0), rad = W * (0.35 + r() * 0.5);
-    ctx.fillStyle = rg(ctx, x, y, rad, [[0, rgba(C.c1, 0.22 + r() * 0.25)], [1, rgba(C.c1, 0)]]); ctx.fillRect(0, 0, W, H);
-  }
-  if (kind === 'stripes') { ctx.save(); ctx.globalAlpha = 0.05; ctx.strokeStyle = '#fff'; ctx.lineWidth = W / 300; for (let i = -H; i < W; i += W / 26) { ctx.beginPath(); ctx.moveTo(i, H); ctx.lineTo(i + H * 0.55, 0); ctx.stroke(); } ctx.restore(); }
-  ctx.fillStyle = rg(ctx, W * 0.5, H * 0.5, Math.max(W, H) * 0.75, [[0.45, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.55)']]); ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = rg(ctx, cx * W, cy * H, W * 0.85, [[0, rgba(C.c1, 0.62)], [0.55, rgba(C.c1, 0.22)], [1, rgba(C.c1, 0)]]); ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 9; i++) { const x = W * r(), y = H * r(), rad = W * (0.18 + r() * 0.32); ctx.fillStyle = rg(ctx, x, y, rad, [[0, rgba(mix(C.c1, '#ffffff', 0.12), 0.07 + r() * 0.08)], [1, rgba(C.c1, 0)]]); ctx.fillRect(0, 0, W, H); }
+  grain(ctx, W, H, 0.05);
 }
 
 /* ---------- the template ---------- */
 const recentKey = 'lcs.letter.recent';
 let lastInit = { at: 0, v: null };
 function nextLayout() {
-  let recent = []; try { recent = JSON.parse(localStorage.getItem(recentKey) || '[]'); } catch { }
+  let recent = []; try { recent = JSON.parse(localStorage.getItem(recentKey) || '[]').filter(x => LAYOUTS.some(l => l.id === x)); } catch { }
   const open = LAYOUTS.filter(l => !recent.includes(l.id));
   const L = (open.length ? open : LAYOUTS)[Math.floor(Math.random() * (open.length || LAYOUTS.length))];
-  recent = [L.id, ...recent.filter(x => x !== L.id)].slice(0, 4);
+  recent = [L.id, ...recent.filter(x => x !== L.id)].slice(0, LAYOUTS.length - 1);
   try { localStorage.setItem(recentKey, JSON.stringify(recent)); } catch { }
   return L;
 }
 export function letterInit(force = false) {
   // one new letter = one turn of the rotation (several calls in the same moment share it)
   if (!force && Date.now() - lastInit.at < 1500 && lastInit.v) return { ...lastInit.v };
-  const v = { layout: nextLayout().label, seed: Math.random().toString(36).slice(2, 10), words: Math.random().toString(36).slice(2, 8) };
+  const v = { layout: nextLayout().label, seed: Math.random().toString(36).slice(2, 10) };
   lastInit = { at: Date.now(), v }; return { ...v };
 }
 
 export const LETTER = {
   id: 'letter', name: 'Portal letter', group: 'graphic',
   fields: [
-    { id: 'photo', label: 'Main photo (a cutout PNG looks best)', type: 'image' },
-    { id: 'photo2', label: 'Background action photo (optional)', type: 'image' },
-    { id: 'photo3', label: 'Extra full-body cutout (optional)', type: 'image' },
+    { id: 'photo', label: 'Main photo (a close-up works best)', type: 'image' },
+    { id: 'photo3', label: 'Full-body cutout (PNG)', type: 'image' },
+    { id: 'photo4', label: 'Second full-body cutout (PNG, optional)', type: 'image' },
+    { id: 'photo2', label: 'Background photo, like the crowd (optional)', type: 'image' },
     { id: 'first', label: 'First name', type: 'text' }, { id: 'last', label: 'Last name', type: 'text' },
-    { id: 'school', label: 'School leaving', type: 'text' }, { id: 'logo', label: 'School logo', type: 'image' },
+    { id: 'school', label: 'School leaving', type: 'text' }, { id: 'logo', label: 'School logo (PNG)', type: 'image' },
     { id: 'years', label: 'Years of eligibility left', type: 'text', def: '2' },
     { id: 'nation', label: 'Fan base (e.g. Aggie Nation)', type: 'text' }, { id: 'city', label: 'City', type: 'text' },
     { id: 'look', label: 'Look', type: 'shuffle' },
@@ -394,139 +424,109 @@ export const LETTER = {
     const d = { ...d0, nation: d0.nation || team?.nation || '', city: d0.city || team?.city || '' };
     const C = colors(d, s), a = anim(s, t);
     const seed = d.seed || hash([d.first, d.last, d.school].join('|')).toString(36);
-    const r = rng(seed), rw = rng((d.words || seed) + ':w');
+    const r = rng(seed);
     const lay = LAYOUT_OF[d.layout] || LAYOUTS[hash(seed) % LAYOUTS.length].id;
-    const body = pick(r, BODY), sigFont = pick(r, SIGS);
-    const hlMode = pick(r, ['leads', 'leads', 'announce']);
-    const hlStyle = C.plainHl ? pick(r, ['underline', 'bold']) : pick(r, ['color', 'color', 'bold']);
-    const bgKind = pick(r, ['smoke', 'smoke', 'stripes']);
     const name = [d.first, d.last].filter(Boolean).join(' ') || 'Player Name';
     const sigName = d.sig || name;
-    const paras = d.letter ? parseLetter(d.letter) : writeLetter(d, team, rw);
-    const u0 = W / 1080, m = Math.round(66 * u0);
-    const u = u0 * Math.min(1.3, Math.max(1, H / W / 1.25));   // text runs bigger on tall story sizes
-    const im = img(d.photo), im2 = img(d.photo2), im3 = img(d.photo3);
-    // a cutout counts as standing figure only when it is tall; a wide head-and-shoulders cutout is framed like a photo
+    // wording: their own letter, else the design's own words, or freshly written ones after "New wording"
+    const paras = d.letter ? parseLetter(d.letter) : d.words ? writeLetter(d, team, rng(d.words + ':w')) : designWords(lay, d, team);
+    const uw = W / 1080, v = H / 1350, u = (W / 1080) * Math.min(1.35, Math.max(1, H / W / 1.25)); // tall story sizes get bigger type
+    const im = img(d.photo), im2 = img(d.photo2), im3 = img(d.photo3), im4 = img(d.photo4), logo = img(d.logo);
     const tall = x => { if (!x) return false; const [iw, ih] = dims(x); return ih && iw / ih <= 0.72; };
-    const cut = isCutout(im) && tall(im), cut3 = isCutout(im3);
+    const isCut = x => x && isCutout(x);
+    const bodies = [im3, im4].filter(x => x && isCut(x));
+    if (!bodies.length && isCut(im) && tall(im)) bodies.push(im);
+    const heroIm = bodies.includes(im) ? null : im;
     const fx = d.photoFx || {};
-    const levels = hlMode === 'leads' ? [1, 2] : [2];
-    const mkFont = (fam, w, hw) => (px, hl) => `${hl && hlStyle !== 'underline' ? hw : w} ${Math.round(px)}px ${fam},"Barlow Condensed",Impact,sans-serif`;
-    const uFont = mkFont(body.f, body.w, body.hw);
-    const textOpts = { font: uFont, color: '#ffffff', hl: hlStyle === 'bold' && C.plainHl ? '#ffffff' : C.hl, mode: hlStyle === 'underline' ? 'underline' : 'color', a };
+    const ap = (st, dd) => a.p(st, dd);
+    const font = (fam, w, hw) => (px, hl) => `${hl ? hw : w} ${Math.round(px)}px ${fam},"Barlow Condensed",Impact,sans-serif`;
     const hero = (x, y, w, h, fade, focus) => {
-      if (!im) { ctx.fillStyle = lg(ctx, x, 0, x + w, 0, [[0, rgba(C.c1, 0)], [1, rgba(C.c1, 0.35)]]); ctx.fillRect(x, y, w, h); return; }
-      const p = a.p(0, 0.8); ctx.save(); ctx.globalAlpha = p; ctx.translate((1 - p) * 40 * u, 0);
-      if (cut) cutout(ctx, im, x + w * (focus?.cx ?? 0.5), y + h, h * (focus?.hs ?? 0.98), { maxW: w * 0.98, fx, minX: x - w * 0.1, maxX: x + w * 1.04 });
-      else fadedPhoto(ctx, im, x, y, w, h, fx, fade, focus);
+      if (!heroIm) return;
+      const p = ap(0, 0.8); ctx.save(); ctx.globalAlpha = p;
+      fadedPhoto(ctx, heroIm, x + (1 - p) * 30 * u, y, w, h, fx, fade, focus);
       ctx.restore();
     };
-    const extra = (cx, bottom, h) => {
-      if (!im3) return;
-      const p = a.p(0.25, 0.6); ctx.save(); ctx.globalAlpha = p;
-      if (cut3) cutout(ctx, im3, cx, bottom, h * (0.94 + p * 0.06));
-      else { const w = h * 0.62; fadedPhoto(ctx, im3, cx - w / 2, bottom - h, w, h, {}, { t: 0.2, b: 0.25, l: 0.2, r: 0.2 }, { y: 0.3 }); }
+    const body = (im_, cx, bottom, h, maxW, st = 0.25) => {
+      if (!im_) return; const p = ap(st, 0.6); ctx.save(); ctx.globalAlpha = p;
+      cutout(ctx, im_, cx, bottom + (1 - p) * 30 * v, h, { maxW, shadow: '#000' });
       ctx.restore();
     };
+    const sig = (x, y, px, maxW, family, opts) => { ctx.save(); ctx.globalAlpha = ap(1.1, 0.6); signature(ctx, sigName, x, y, maxW, px, family, '#ffffff', { glow: true, ...opts }); ctx.restore(); };
 
-    if (lay === 'column') {
-      backdrop(ctx, W, H, C, r, im2, {}, bgKind);
-      const heroX = W * 0.36;
-      hero(heroX, 0, W - heroX, H, { l: 0.45, b: 0.18 }, { cx: 0.62, x: 0.5, y: 0.2 });
-      ctx.fillStyle = lg(ctx, 0, 0, W * 0.66, 0, [[0, rgba(C.deep, 0.72)], [0.75, rgba(C.deep, 0.35)], [1, rgba(C.deep, 0)]]); ctx.fillRect(0, 0, W * 0.66, H);
-      extra(W * 0.8, H, H * 0.52);
-      const lh = logoOr(ctx, img(d.logo), m, m, 104 * u, C.team, d.school, C.hl);
-      const top = m + Math.max(lh, 60 * u) + 44 * u, boxW = W * 0.505, sigH = 150 * u;
-      const L = layout(ctx, paras, { w: boxW, h: H - top - sigH - m * 1.3, font: uFont, upper: true, lh: body.lh, maxPx: 44 * u, minPx: 20 * u, hlLevels: levels });
-      drawText(ctx, L, m, top, textOpts);
-      const sy = Math.min(H - m - 20 * u, top + L.height + sigH * 0.8);
-      ctx.globalAlpha = a.p(1.1, 0.6); signature(ctx, sigName, m, sy, boxW * 0.95, 128 * u, sigFont, '#ffffff', { angle: -0.04, glow: true }); ctx.globalAlpha = 1;
+    if (lay === 'stack') {
+      // Ben Beymer design: dark smoky school color, close-up on the right, two full-body cutouts bottom right
+      smoke(ctx, W, H, C, r, 0.8, 0.42);
+      if (im2) { ctx.save(); ctx.globalAlpha = 0.18; cover(ctx, im2, 0, 0, W, H, { bw: true }); ctx.restore(); }
+      hero(W * 0.34, 0, W * 0.66, H * 0.96, { l: 0.4, b: 0.32 }, { x: 0.5, y: 0.12 });
+      ctx.fillStyle = lg(ctx, 0, 0, W * 0.62, 0, [[0, rgba(C.deep, 0.55)], [1, rgba(C.deep, 0)]]); ctx.fillRect(0, 0, W * 0.62, H);
+      if (bodies.length >= 2) { body(bodies[1], W * 0.88, H, H * 0.47, W * 0.3, 0.3); body(bodies[0], W * 0.64, H, H * 0.44, W * 0.32, 0.22); }
+      else if (bodies.length) body(bodies[0], W * 0.8, H, H * 0.52, W * 0.42);
+      const lh = logoOr(ctx, logo, 52 * u, 48 * v, 104 * u, C.team, d.school, '#ffffff');
+      const top = Math.max(196 * v, 48 * v + lh + 44 * u), boxW = 520 * uw, bottom = H - 220 * v;
+      const L = layout(ctx, paras, { w: boxW, h: bottom - top, font: (px, hl, lv) => `${lv === 2 ? 700 : 600} ${Math.round(px)}px "Barlow Condensed",Impact,sans-serif`, upper: true, lh: 1.37, gap: 0.92, maxPx: 36 * u, minPx: 18 * u, hlLevels: [1, 2] });
+      drawText(ctx, L, 48 * u, top, { font: (px, hl, lv) => `${lv === 2 ? 700 : 600} ${Math.round(px)}px "Barlow Condensed",Impact,sans-serif`, color: '#ffffff', hl: C.hl, mode: 'color', a });
+      // the announcement is a touch heavier, like the reference
+      sig(56 * u, H - 92 * v, 150 * u, W * 0.47, 'Alex Brush', { angle: -0.03 });
     }
 
     else if (lay === 'mirror') {
-      backdrop(ctx, W, H, C, r, im2, {}, bgKind);
-      hero(0, 0, W * 0.6, H, { r: 0.4, b: 0.12, t: 0.04 }, { cx: 0.45, x: 0.4, y: 0.2 });
-      ctx.fillStyle = lg(ctx, W * 0.4, 0, W, 0, [[0, rgba(C.deep, 0)], [0.3, rgba(C.deep, 0.5)], [1, rgba(C.deep, 0.7)]]); ctx.fillRect(W * 0.4, 0, W * 0.6, H);
-      extra(W * 0.3, H - 24 * u, H * 0.5);
-      const tx = W * 0.505, boxW = W - tx - m * 0.8;
-      const lh = logoOr(ctx, img(d.logo), tx, m, 96 * u, C.team, d.school, C.hl);
-      const top = m + Math.max(lh, 56 * u) + 40 * u, sigH = 150 * u;
-      const L = layout(ctx, paras, { w: boxW, h: H - top - sigH - m * 1.2, font: uFont, upper: true, lh: body.lh, maxPx: 40 * u, minPx: 18 * u, hlLevels: levels });
-      drawText(ctx, L, tx, top, textOpts);
-      const sy = Math.min(H - m, top + L.height + sigH * 0.85);
-      ctx.globalAlpha = a.p(1.1, 0.6); signature(ctx, sigName, W - m * 0.8, sy, boxW, 116 * u, sigFont, '#ffffff', { angle: -0.05, align: 'right', glow: true }); ctx.globalAlpha = 1;
-    }
-
-    else if (lay === 'overlay') {
-      // full photo, the letter set in a typewriter face over a dark top
+      // DeAngelo Bowden design: close-up on the left, ghosted photo behind the text, cutout in the middle
       ctx.fillStyle = C.deep; ctx.fillRect(0, 0, W, H);
-      if (im && !cut) { const p = a.p(0, 1); cover(ctx, im, 0, 0, W, H, { x: 0.5, y: 0.75, ...fx }, 1 + 0.05 * (1 - p)); }
-      else { backdrop(ctx, W, H, C, r, im2, {}, bgKind); if (im) { const p = a.p(0, 0.8); ctx.globalAlpha = p; cutout(ctx, im, W * 0.56, H, H * 0.56, { maxW: W * 1.1, fx }); ctx.globalAlpha = 1; } }
-      ctx.fillStyle = lg(ctx, 0, 0, 0, H * 0.62, [[0, 'rgba(6,6,7,.92)'], [0.55, 'rgba(6,6,7,.7)'], [1, 'rgba(6,6,7,0)']]); ctx.fillRect(0, 0, W, H * 0.62);
-      extra(W * 0.85, H, H * 0.45);
-      const tf = (px, hl) => `${hl ? 700 : 400} ${Math.round(px)}px "Courier Prime","Courier New",monospace`;
-      const sal = [{ t: `To ${d.schoolFull || C.team?.full || d.school || 'my school'},`.replace(/^To the /, 'To the '), lv: 3 }];
-      const closeLine = pick(r, ['With gratitude,', 'Forever grateful,', 'Thank you,', 'With love,']);
-      const top = m * 0.7, boxW = W - m * 2;
-      const all = [sal, ...paras];
-      const L = layout(ctx, all, { w: boxW, h: H * 0.36, font: tf, upper: true, lh: 1.1, gap: 0.75, maxPx: 40 * u, minPx: 15 * u, hlLevels: [2, 3] });
-      drawText(ctx, L, m, top, { font: tf, color: 'rgba(255,255,255,.93)', hl: '#ffffff', mode: 'color', a, start: 0.3 });
-      const cy = top + L.height + L.px * 1.4;
-      ctx.save(); ctx.globalAlpha = a.p(1, 0.5); ctx.font = tf(L.px, false); ctx.fillStyle = 'rgba(255,255,255,.93)'; ctx.textBaseline = 'alphabetic';
-      ctx.fillText(closeLine.toUpperCase(), m, cy); ctx.fillText(name.toUpperCase(), m, cy + L.px * 1.08); ctx.restore();
-      // a swash signature in the accent next to the closing, and a big white one running off the bottom
-      ctx.globalAlpha = a.p(1.15, 0.6);
-      signature(ctx, sigName, W * 0.62, cy + L.px * 0.6, W * 0.33, 96 * u, sigFont, C.plainHl ? '#ffffff' : C.hl, { angle: -0.08, glow: false });
-      ctx.globalAlpha = 0.92 * a.p(1.3, 0.8);
-      signature(ctx, sigName, W * 0.5, H + 70 * u, W * 1.25, 420 * u, sigFont, '#ffffff', { angle: -0.03, align: 'center', glow: true });
-      ctx.globalAlpha = 1;
-      const lg2 = img(d.logo); if (lg2) logoOr(ctx, lg2, W - m, m * 0.7, 80 * u, C.team, d.school, '#fff', 'right');
+      const ghost = im2 || heroIm;
+      if (ghost) { ctx.save(); ctx.globalAlpha = 0.28; cover(ctx, ghost, W * 0.42, 0, W * 0.58, H, { bw: true, x: 0.5, y: 0.3 }); ctx.restore(); ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = mix(C.c1, '#000', 0.25); ctx.fillRect(0, 0, W, H); ctx.restore(); }
+      ctx.fillStyle = rg(ctx, W * 0.3, H * 0.35, W * 0.8, [[0, rgba(C.c1, 0.35)], [1, rgba(C.c1, 0)]]); ctx.fillRect(0, 0, W, H);
+      hero(0, 0, W * 0.6, H * 0.9, { r: 0.36, b: 0.22 }, { x: 0.45, y: 0.15 });
+      ctx.fillStyle = lg(ctx, W * 0.45, 0, W, 0, [[0, rgba(C.deep, 0)], [0.25, rgba(C.deep, 0.45)], [1, rgba(C.deep, 0.55)]]); ctx.fillRect(W * 0.45, 0, W * 0.55, H);
+      grain(ctx, W, H, 0.04);
+      if (bodies.length) body(bodies[0], W * 0.385, H - 4 * v, H * 0.545, W * 0.3);
+      const tx = W * 0.515, boxW = W * 0.445;
+      const lh = logoOr(ctx, logo, tx, 50 * v, 106 * u, C.team, d.school, '#ffffff');
+      const top = Math.max(209 * v, 50 * v + lh + 40 * u), bottom = H - 150 * v;
+      const f = (px, hl, lv) => `${hl ? 700 : 600} ${Math.round(px * (lv === 2 ? 1.12 : 1))}px "Barlow Condensed",Impact,sans-serif`;
+      const L = layout(ctx, paras, { w: boxW, h: bottom - top, font: f, upper: true, lh: 1.55, gap: 1.05, maxPx: 29 * u, minPx: 17 * u, hlLevels: [1, 2] });
+      drawText(ctx, L, tx, top, { font: f, color: '#ffffff', hl: C.hl, mode: 'color', a });
+      sig(W - 24 * u, Math.min(H - 70 * v, top + L.height + 130 * v), 118 * u, W * 0.47, 'Mrs Saint Delafield', { angle: -0.04, align: 'right' });
     }
 
-    else if (lay === 'paper') {
-      // photo behind, a paper note on top
-      const bg = im2 || (cut ? null : im);
-      if (bg) { cover(ctx, bg, 0, 0, W, H, { x: 0.72, y: 0.3, ...(bg === im ? fx : {}) }); ctx.fillStyle = rgba(mix(C.c1, '#000', 0.55), 0.45); ctx.fillRect(0, 0, W, H); ctx.fillStyle = lg(ctx, 0, 0, W, 0, [[0, 'rgba(0,0,0,.55)'], [0.6, 'rgba(0,0,0,.1)'], [1, 'rgba(0,0,0,.2)']]); ctx.fillRect(0, 0, W, H); }
-      else backdrop(ctx, W, H, C, r, null, {}, bgKind);
-      if (im && (cut || im2)) { if (cut) { const p = a.p(0, 0.8); ctx.globalAlpha = p; cutout(ctx, im, W * 0.76, H, H * 0.86, { maxW: W * 0.7, fx }); ctx.globalAlpha = 1; } else fadedPhoto(ctx, im, W * 0.42, 0, W * 0.58, H, fx, { l: 0.35 }, { x: 0.5, y: 0.2 }); }
-      extra(W * 0.88, H, H * 0.5);
-      const ang = (pick(r, [-1.6, -1.1, 1.0, -0.6]) * Math.PI) / 180, pw = W * 0.6, ph = H * 0.84, px0 = m * 0.9, py0 = (H - ph) / 2;
-      const pp = a.p(0.15, 0.6);
-      ctx.save(); ctx.translate(px0 + pw / 2, py0 + ph / 2 + (1 - pp) * 60 * u); ctx.rotate(ang); ctx.globalAlpha = pp;
-      ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 40 * u; ctx.shadowOffsetY = 14 * u;
-      const paper = pick(r, ['#f4f0e6', '#f7f5f0', '#efe9db']); ctx.fillStyle = paper; ctx.fillRect(-pw / 2, -ph / 2, pw, ph); ctx.shadowColor = 'transparent';
-      ctx.save(); ctx.beginPath(); ctx.rect(-pw / 2, -ph / 2, pw, ph); ctx.clip(); ctx.translate(-pw / 2, -ph / 2); grain(ctx, pw, ph, 0.06); ctx.restore();
-      ctx.fillStyle = C.c1; ctx.fillRect(-pw / 2, -ph / 2, pw, 10 * u);
-      // tape
-      ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.save(); ctx.translate(0, -ph / 2); ctx.rotate(-0.04); ctx.fillRect(-70 * u, -18 * u, 140 * u, 40 * u); ctx.restore();
-      const ix = -pw / 2 + 52 * u, iw = pw - 104 * u; let iy = -ph / 2 + 56 * u;
-      const lgh = logoOr(ctx, img(d.logo), ix, iy, 74 * u, C.team, d.school, C.c1); iy += Math.max(lgh, 40 * u) + 30 * u;
-      const ink = '#17171a', inkHl = lum(C.c1) < 0.55 && sat(C.c1) > 0.25 ? C.c1 : lum(C.c2) < 0.55 ? C.c2 : '#000000';
-      const pf = (px, hl) => `${hl ? 700 : 500} ${Math.round(px)}px "Inter Tight","Helvetica Neue",Arial,sans-serif`;
-      const L = layout(ctx, paras, { w: iw, h: ph - (iy + ph / 2) - 170 * u, font: pf, upper: false, lh: 1.4, gap: 0.8, maxPx: 31 * u, minPx: 15 * u, hlLevels: levels });
-      drawText(ctx, L, ix, iy, { font: pf, color: ink, hl: inkHl, mode: 'color', a: null });
-      signature(ctx, sigName, ix, Math.min(ph / 2 - 50 * u, iy + L.height + 120 * u), iw * 0.9, 104 * u, sigFont, '#1a2340', { angle: -0.05 });
-      ctx.restore();
-    }
-
-    else { // band
+    else if (lay === 'duo') {
+      // Kasen Long design: crowd photo turned school color, big cutout top right, full-body cutout in front, underlined announcement
       ctx.fillStyle = C.deep; ctx.fillRect(0, 0, W, H);
-      if (im && !cut) cover(ctx, im, W * 0.3, 0, W * 0.7, H, { x: 0.5, y: 0.25, ...fx });
-      else { backdrop(ctx, W, H, C, r, im2, {}, bgKind); if (im) cutout(ctx, im, W * 0.73, H, H * 0.96, { maxW: W * 0.75, fx }); }
-      const bp = a.p(0, 0.6), x1 = W * 0.62 * bp, x2 = W * 0.5 * bp;
-      const band = lum(C.c1) > 0.75 ? mix(C.c1, '#000', 0.5) : C.c1;
-      ctx.save(); ctx.globalAlpha = 0.94; ctx.fillStyle = lg(ctx, 0, 0, 0, H, [[0, mix(band, '#000', 0.15)], [1, mix(band, '#000', 0.45)]]);
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(x1, 0); ctx.lineTo(x2, H); ctx.lineTo(0, H); ctx.fill(); ctx.restore();
-      const edge = C.c2 && Math.abs(lum(C.c2) - lum(band)) > 0.25 ? C.c2 : '#ffffff';
-      ctx.strokeStyle = edge; ctx.lineWidth = 9 * u; ctx.beginPath(); ctx.moveTo(x1 + 8 * u, 0); ctx.lineTo(x2 + 8 * u, H); ctx.stroke();
-      ctx.save(); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(x1, 0); ctx.lineTo(x2, H); ctx.lineTo(0, H); ctx.clip(); grain(ctx, W, H, 0.08); ctx.restore();
-      extra(W * 0.86, H, H * 0.5);
-      const lh = logoOr(ctx, img(d.logo), m, m, 96 * u, C.team, d.school, edge);
-      const top = m + Math.max(lh, 56 * u) + 40 * u, boxW = W * 0.47 - m * 0.4, sigH = 170 * u;
-      const hlOnBand = Math.abs(lum(edge) - lum(band)) > 0.3 && edge !== '#ffffff' ? edge : '#ffffff';
-      const L = layout(ctx, paras, { w: boxW, h: H - top - sigH - m, font: uFont, upper: true, lh: body.lh, maxPx: 40 * u, minPx: 18 * u, hlLevels: levels });
-      drawText(ctx, L, m, top, { ...textOpts, hl: hlOnBand, mode: hlOnBand === '#ffffff' ? 'underline' : 'color' });
-      ctx.globalAlpha = a.p(1.1, 0.6); signature(ctx, sigName, m, H - m * 0.9, W * 0.7, 150 * u, sigFont, '#ffffff', { angle: -0.06, glow: true }); ctx.globalAlpha = 1;
+      const bg = im2 || heroIm;
+      if (bg) {
+        ctx.save(); cover(ctx, bg, 0, 0, W, H, { bw: true, contrast: 10, x: 0.5, y: 0.4 }); ctx.restore();
+        ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = mix(C.c1, '#8fb0d8', lum(C.c1) < 0.2 ? 0.35 : 0.1); ctx.fillRect(0, 0, W, H); ctx.restore();
+      }
+      ctx.fillStyle = lg(ctx, 0, 0, W * 0.75, 0, [[0, rgba(C.deep, 0.78)], [0.6, rgba(C.deep, 0.5)], [1, rgba(C.deep, 0.15)]]); ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = lg(ctx, 0, H * 0.7, 0, H, [[0, rgba(C.deep, 0)], [1, rgba(C.deep, 0.7)]]); ctx.fillRect(0, H * 0.7, W, H * 0.3);
+      grain(ctx, W, H, 0.05);
+      const big = bodies.length >= 2 ? bodies[1] : (heroIm && isCut(heroIm) ? heroIm : null);
+      if (big) body(big, W * 0.79, H * 0.86, H * 0.84, W * 0.52, 0.05);
+      else hero(W * 0.5, 0, W * 0.5, H * 0.86, { l: 0.35, b: 0.3 }, { x: 0.5, y: 0.2 });
+      if (bodies[0] && bodies[0] !== big) body(bodies[0], W * 0.8, H, H * 0.54, W * 0.36, 0.3);
+      const lh = logoOr(ctx, logo, 47 * u, 39 * v, 76 * u, C.team, d.school, '#ffffff');
+      const top = Math.max(151 * v, 39 * v + lh + 36 * u), boxW = 574 * uw, bottom = H - 150 * v;
+      const f = px => `400 ${Math.round(px)}px Oswald,"Barlow Condensed",Impact,sans-serif`;
+      const L = layout(ctx, paras, { w: boxW, h: bottom - top, font: f, upper: true, lh: 1.66, gap: 1.45, maxPx: 30 * u, minPx: 17 * u, hlLevels: [2] });
+      drawText(ctx, L, 50 * u, top, { font: f, color: '#ffffff', hl: '#ffffff', mode: 'underline', a });
+      sig(47 * u, Math.min(H - 85 * v, top + L.height + 150 * v), 116 * u, W * 0.45, 'Alex Brush', { angle: -0.03 });
+    }
+
+    else {
+      // typed: the Baylor reference, a typewriter letter over the top of a big photo
+      ctx.fillStyle = C.deep; ctx.fillRect(0, 0, W, H);
+      if (heroIm) { ctx.save(); ctx.filter = 'blur(18px) brightness(.55)'; cover(ctx, heroIm, -40 * u, -40 * v, W + 80 * u, H * 0.6, { y: 0.1 }); ctx.restore(); fadedPhoto(ctx, heroIm, 0, H * 0.2, W, H * 0.8, fx, { t: 0.22 }, { x: 0.5, y: 0.25 }); }
+      else if (im2) cover(ctx, im2, 0, 0, W, H, { bw: false });
+      if (!heroIm && bodies.length) body(bodies[0], W * 0.55, H, H * 0.78, W * 0.8, 0);
+      ctx.fillStyle = lg(ctx, 0, 0, 0, H * 0.5, [[0, 'rgba(6,6,7,.9)'], [0.55, 'rgba(6,6,7,.62)'], [1, 'rgba(6,6,7,0)']]); ctx.fillRect(0, 0, W, H * 0.5);
+      grain(ctx, W, H, 0.06);
+      const tx = 62 * u, boxW = W - tx * 2;
+      const f = (px, hl) => `${hl ? 700 : 400} ${Math.round(px)}px "Courier Prime","Courier New",monospace`;
+      const L = layout(ctx, paras, { w: boxW, h: H * 0.32, font: f, upper: true, lh: 1.04, gap: 0.75, maxPx: 27 * u, minPx: 15 * u, hlLevels: [2] });
+      drawText(ctx, L, tx, 26 * v, { font: f, color: '#f1ece2', hl: '#ffffff', mode: 'color', a, thick: 0.035 });
+      // the gold scribble beside the sign-off and the big white swash across the bottom
+      const yEnd = 26 * v + L.height;
+      ctx.save(); ctx.globalAlpha = ap(1.1, 0.6); signature(ctx, sigName, W * 0.93, yEnd - 8 * v, W * 0.36, 86 * u, 'Herr Von Muellerhoff', lum(C.c2) > 0.45 ? C.c2 : '#e8b73a', { angle: -0.06, align: 'right' }); ctx.restore();
+      ctx.save(); ctx.globalAlpha = 0.92 * ap(1.3, 0.8); signature(ctx, sigName, W * 0.5, H + 120 * v, W * 1.6, 400 * u, 'Great Vibes', '#ffffff', { angle: -0.02, align: 'center' }); ctx.restore();
     }
   }
 };
