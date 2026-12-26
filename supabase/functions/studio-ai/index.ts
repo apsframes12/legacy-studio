@@ -13,8 +13,32 @@ const cors = {
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 // Models, best first. If one is retired or out of free requests, the next one is tried.
-const GROQ_TEXT = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b'];
-const GROQ_VISION = ['qwen/qwen3.8-27b'];              // up to 3 images a request
+// Groq retires model IDs from time to time ("model does not exist"), so the list below is only a preference:
+// each call first checks Groq's live model list (/openai/v1/models, cached 30 min) and falls back to any working chat model.
+const GROQ_TEXT_PREF = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'moonshotai/kimi-k2-instruct', 'qwen/qwen3-32b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+const GROQ_VISION_PREF = ['meta-llama/llama-4-maverick-17b-128e-instruct', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3.8-27b']; // up to 3 images a request
+let groqModels: { at: number; ids: string[] } | null = null;
+async function groqLive(key: string): Promise<string[] | null> {
+  if (groqModels && Date.now() - groqModels.at < 30 * 60 * 1000) return groqModels.ids;
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + key } });
+    if (!r.ok) { console.log('groq models list ' + r.status); return null; }
+    const j = await r.json();
+    const ids = (j.data || []).filter((m: any) => m.active !== false).map((m: any) => String(m.id));
+    groqModels = { at: Date.now(), ids }; return ids;
+  } catch (e) { console.log('groq models list failed ' + String(e)); return null; }
+}
+// not chat models: speech, safety filters, text-to-speech
+const notChat = (id: string) => /whisper|guard|tts|playai|orpheus|distil|compound|prompt-guard|safeguard/i.test(id);
+async function groqPick(key: string, kind: 'text' | 'vision'): Promise<string[]> {
+  const pref = kind === 'text' ? GROQ_TEXT_PREF : GROQ_VISION_PREF;
+  const live = await groqLive(key);
+  if (!live) return pref; // can't read the list: try the preferences and let errors move to the next one
+  const ok = pref.filter(m => live.includes(m));
+  if (kind === 'vision') return ok.length ? ok : live.filter(m => /llama-4|vision|vl\b/i.test(m)).slice(0, 2);
+  const rest = live.filter(m => !ok.includes(m) && !notChat(m)).sort((a, b) => (/70b|120b|large|maverick|kimi/i.test(b) ? 1 : 0) - (/70b|120b|large|maverick|kimi/i.test(a) ? 1 : 0));
+  return [...ok, ...rest].slice(0, 4);
+}
 const GEMINI_VISION = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'];
 const GEMINI_TEXT = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 let lastModel = '';
@@ -48,8 +72,10 @@ Ops change the current project: captions{on,style,color,highlight}, filter{value
 Use a plan to make something new or start over, and ops to change what exists. If the request needs footage and no clips are attached, ask for them and return "plan": null.`;
 
 const clean = (t: string) => t.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-async function groq(key: string, models: string[], messages: unknown[], jsonOut = true) {
+async function groq(key: string, kind: 'text' | 'vision', messages: unknown[], jsonOut = true) {
   let err = '';
+  const models = await groqPick(key, kind);
+  if (!models.length) throw new Error('groq: no ' + kind + ' model available on this account');
   for (const model of models) {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -59,6 +85,7 @@ async function groq(key: string, models: string[], messages: unknown[], jsonOut 
     err = 'groq ' + model + ' ' + r.status + ' ' + (await r.text()).slice(0, 160);
     console.log(err);
     if (r.status === 401) break; // bad key: no point trying other models
+    if (r.status === 404 || /does not exist|decommissioned|not found/i.test(err)) groqModels = null; // the list changed: read it fresh next time
   }
   throw new Error(err);
 }
@@ -89,7 +116,12 @@ Deno.serve(async (req) => {
     const provider = GROQ && GEM ? 'Groq + Gemini' : GROQ ? 'Groq' : GEM ? 'Gemini' : null;
     const body = await req.json();
     if (body.mode === 'ping') console.log(JSON.stringify({ mode: 'ping', groq: !!GROQ, gemini: !!GEM }));
-    if (body.mode === 'ping') return json(provider ? { provider, model: GROQ ? GROQ_TEXT[0] : GEMINI_TEXT[0], vision: GEM ? 'Gemini' : 'Groq', thinking: GROQ ? 'Groq' : 'Gemini' } : { error: 'no_key' });
+    if (body.mode === 'ping') {
+      if (!provider) return json({ error: 'no_key' });
+      const tm = GROQ ? (await groqPick(GROQ, 'text'))[0] || null : null;
+      console.log(JSON.stringify({ mode: 'ping', groqModel: tm, groqListed: groqModels?.ids.length ?? null }));
+      return json({ provider, model: tm || GEMINI_TEXT[0], vision: GEM ? 'Gemini' : 'Groq', thinking: GROQ && tm ? 'Groq' : 'Gemini' });
+    }
     if (!provider) return json({ error: 'no_key' });
 
     if (body.mode === 'look') {
@@ -101,7 +133,7 @@ Deno.serve(async (req) => {
         if (!frames.length) continue;
         try {
           // footage goes to Gemini when it's set up (frames only, no names); Groq's vision model is the backup
-          const viaGroq = () => groq(GROQ!, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.slice(0, 3).map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false);
+          const viaGroq = () => groq(GROQ!, 'vision', [{ role: 'user', content: [{ type: 'text', text: ask }, ...frames.slice(0, 3).map((f: string) => ({ type: 'image_url', image_url: { url: f } }))] }], false);
           let text = '';
           if (GEM) { try { text = await gemini(GEM, GEMINI_VISION, 'You describe sports footage briefly.', [{ text: ask }, ...frames.map((f: string) => { const i = img64(f); return { inline_data: { mime_type: i.mime, data: i.data } }; })], false); } catch (e) { if (!GROQ) throw e; text = await viaGroq(); } }
           else text = await viaGroq();
@@ -116,7 +148,7 @@ Deno.serve(async (req) => {
       const ask = `This is a reference post the team likes${body.post_type ? ' for ' + body.post_type + ' posts' : ''}.${body.notes ? ' Their note: ' + body.notes : ''} In two or three short sentences, describe the style to copy: layout, type (fonts, weight, case), colors, photo treatment, motion or editing feel if shown. Plain words, no intro.`;
       const viaGemini = () => gemini(GEM!, GEMINI_VISION, 'You are a sports media art director.', [{ text: ask }, { inline_data: { mime_type: img64(body.image).mime, data: img64(body.image).data } }], false);
       let text = '';
-      if (GROQ) { try { text = await groq(GROQ, GROQ_VISION, [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: body.image } }] }], false); } catch (e) { if (!GEM) throw e; text = await viaGemini(); } }
+      if (GROQ) { try { text = await groq(GROQ, 'vision', [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: body.image } }] }], false); } catch (e) { if (!GEM) throw e; text = await viaGemini(); } }
       else text = await viaGemini();
       console.log(JSON.stringify({ mode: 'describe_ref', model: lastModel, ok: !!text.trim() }));
       return json({ description: text.trim().slice(0, 600) });
@@ -126,9 +158,10 @@ Deno.serve(async (req) => {
       const ctx = { ...body }; delete ctx.mode; delete ctx.history;
       const history = (body.history || []).slice(-10).map((m: any) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 1500) }));
       const user = `Context (JSON):\n${JSON.stringify(ctx).slice(0, 12000)}\n\nRequest: ${body.message}`;
-      const text = GROQ
-        ? await groq(GROQ, GROQ_TEXT, [{ role: 'system', content: DIRECTOR }, ...history, { role: 'user', content: user }])
-        : await gemini(GEM!, GEMINI_TEXT, DIRECTOR, [{ text: history.map((h: any) => h.role + ': ' + h.content).join('\n') + '\n\n' + user }]);
+      const viaGemini = () => gemini(GEM!, GEMINI_TEXT, DIRECTOR, [{ text: history.map((h: any) => h.role + ': ' + h.content).join('\n') + '\n\n' + user }]);
+      let text = '';
+      if (GROQ) { try { text = await groq(GROQ, 'text', [{ role: 'system', content: DIRECTOR }, ...history, { role: 'user', content: user }]); } catch (e) { if (!GEM) throw e; console.log('groq failed, using gemini: ' + String(e).slice(0, 160)); text = await viaGemini(); } }
+      else text = await viaGemini();
       const out = parse(text);
       console.log(JSON.stringify({ mode: 'chat', by: GROQ ? 'Groq' : 'Gemini', model: lastModel, parsed: !!out, plan: out?.plan ? (out.plan.kind || 'yes') : null, ops: Array.isArray(out?.ops) ? out.ops.length : 0 }));
       if (!out) return json({ error: 'bad_reply' });
