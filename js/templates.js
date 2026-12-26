@@ -4,6 +4,7 @@
 
 import { LETTER } from './letter.js';
 import { STAT } from './stat.js';
+import { COMP } from './comp.js';
 
 export const SIZES = { '4x5': [1080, 1350], '1x1': [1080, 1080], '9x16': [1080, 1920], '16x9': [1920, 1080] };
 export const SIZE_LABEL = { '4x5': 'Feed 4:5', '1x1': 'Square', '9x16': 'Story / Reel 9:16', '16x9': 'YouTube 16:9' };
@@ -253,6 +254,7 @@ export const TEMPLATES = [
   },
   LETTER,
   STAT,
+  COMP,
   {
     id: 'offer', name: 'Offer received', group: 'graphic',
     fields: [PHOTO, ...NAMEF, { id: 'kicker', label: 'Kicker', type: 'text', def: 'Blessed to receive an offer from' }, { id: 'school', label: 'School', type: 'text' }, { id: 'logo', label: 'School logo', type: 'image' }, { id: 'offerNo', label: 'Offer number', type: 'text' }, ...DETAIL],
