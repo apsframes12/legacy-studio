@@ -8,7 +8,7 @@ import { pickMedia, athleteMedia } from './vault.js';
 import * as A from './assets.js';
 import { TPL, GRAPHIC_TEMPLATES, SIZES, drawSlide, defaults, TEMPLATES } from './templates.js';
 // the portal letter picks its own layout and wording in a rotation, so a model's values never replace those
-const noRotation = d => Object.fromEntries(Object.entries(d || {}).filter(([k, v]) => !['layout', 'seed', 'words'].includes(k) && v !== '' && v != null));
+const noRotation = d => Object.fromEntries(Object.entries(d || {}).filter(([k, v]) => !['layout', 'seed', 'words', 'pair'].includes(k) && v !== '' && v != null));
 import { analyzeAsset, describe } from './analyze.js';
 import { readRequest, readEdit, buildVideo, applyOps, graphicData, RECIPES } from './director.js';
 import { Player } from './video.js';
