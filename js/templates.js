@@ -31,7 +31,7 @@ const disp = (s, txt) => isSerif(s) ? String(txt ?? '') : UP(txt);
 export async function loadFonts() {
   const list = ['400 40px Anton', 'italic 900 40px "Barlow Condensed"', '900 40px "Barlow Condensed"', '800 40px "Barlow Condensed"', '400 40px "Bebas Neue"', '700 40px Oswald', '400 40px "Archivo Black"',
     'italic 400 40px "Instrument Serif"', '400 40px "Instrument Serif"', '800 40px "Inter Tight"', '700 40px "Inter Tight"', '600 40px "Inter Tight"', '500 40px "JetBrains Mono"', '700 40px "JetBrains Mono"',
-    '400 40px "Courier Prime"', '700 40px "Courier Prime"', '400 40px "Mrs Saint Delafield"', '400 40px Allura', '400 40px "Great Vibes"', '400 40px "Alex Brush"', '400 40px "Herr Von Muellerhoff"', '400 40px "Monsieur La Doulaise"', '400 40px Oswald', '500 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '500 40px Oswald', '600 40px "Barlow Condensed"', '500 40px "Inter Tight"', '400 40px "UnifrakturMaguntia"', '400 40px "Permanent Marker"', '500 40px Unbounded', '600 40px Unbounded'];
+    '400 40px "Courier Prime"', '700 40px "Courier Prime"', '400 40px "Mrs Saint Delafield"', '400 40px Allura', '400 40px "Great Vibes"', '400 40px "Alex Brush"', '400 40px "Herr Von Muellerhoff"', '400 40px "Monsieur La Doulaise"', '400 40px Oswald', '500 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '500 40px Oswald', '600 40px "Barlow Condensed"', '500 40px "Inter Tight"', '400 40px "UnifrakturMaguntia"', '400 40px "Permanent Marker"', '500 40px Unbounded', '600 40px Unbounded', '900 40px "Big Shoulders Display"', '800 40px "Big Shoulders Display"', '700 40px "Big Shoulders Display"'];
   try { await Promise.all(list.map(f => document.fonts.load(f, 'AZaz09'))); } catch { /* fonts are best effort */ }
 }
 

@@ -1,4 +1,4 @@
-// Player comparison graphic, v3 (Dec 26): same pro finish as Avy's 5 references, but each layout is its own design.
+// Player comparison graphic, v4 (Dec 27): built on the Legacy kit (js/kit.js) to pro sports-media standards. v3 kept in js/comp-v3.js.
 // Close-to-reference version: js/comp-v2.js (branch v-stat-comp-close-to-refs); first version: js/comp-v1.js.
 // versus: a 50/50 split, each side in its own school's colors, with matching stat columns.
 // lineup: 2 to 5 full-body cutouts against a height ruler, CBS style.
@@ -7,6 +7,7 @@
 // The layout rotates for two-player comps; three or more players always get a height lineup.
 import { findSchool, isCutout, fadedPhoto, cutout, cover, grain, setSpacing, dims, rgba, lum, mix, lg } from './letter.js';
 import { rotate } from './rotate.js';
+import { DS, TX, frame, graded, stack, floorShadow } from './kit.js';
 
 const LAYOUTS = [{ id: 'versus', label: 'Split, stats side by side' }, { id: 'lineup', label: 'Height lineup' }, { id: 'sundays', label: 'Client vs pros (height)' }, { id: 'procomp', label: 'Pro comparison (X split)' }];
 const OF = Object.fromEntries(LAYOUTS.flatMap(l => [[l.id, l.id], [l.label, l.id]]));
@@ -89,110 +90,104 @@ export const COMP = {
     const txt = (str, x, y, font, color, align = 'left', sp = 0) => { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; setSpacing(ctx, sp); ctx.fillText(str, x, y); setSpacing(ctx, 0); };
     const H0 = H / 1350;
 
-    if (lay === 'versus') { // tale of the tape: two photos on top, one shared stat table below
+    // v4: built on the Legacy kit (js/kit.js): brand frame, one display face, team-graded photos, hairline tables.
+    const paper = '#eeece7', inkC = '#111114', accent = brand;
+    const hText = p => p.htText ? p.htText.replace(/(\d)'(\d+)$/, "$1'$2\"") : (p.ht ? ft(p.ht) : '');
+    const teamCol = (p, dflt) => { const c = p.school?.c1 || dflt; return lum(c) > 0.75 ? mix(c, '#000', 0.45) : c; };
+    const num = v => parseFloat(String(v).replace(/[^\d.]/g, ''));
+
+    if (lay === 'versus') { // tale of the tape: two graded photos, one shared table on paper
       const sts = [(d.stats || []).filter(x => x && (x.v || x.l)).slice(0, 4), (d.stats2 || []).filter(x => x && (x.v || x.l)).slice(0, 4)];
-      const gold = '#f5d33a', split = H * 0.6;
+      const split = H * 0.56, cols = [teamCol(P[0], '#2a2a2e'), teamCol(P[1], '#5a5a5f')];
       [0, 1].forEach(i => {
-        const p = P[i], x0 = i * W / 2, w = W / 2, c1 = p.school?.c1 || (i ? '#5a5a5f' : '#2a2a2e'), deep = mix(c1, '#000', 0.45);
-        ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, w, split); ctx.clip();
-        ctx.fillStyle = lg(ctx, 0, 0, 0, split, [[0, mix(c1, '#fff', 0.05)], [1, deep]]); ctx.fillRect(x0, 0, w, split);
-        if (p.im) { if (isCutout(p.im)) { const [iw, ih] = dims(p.im), keep = ih / iw > 1.7 ? 0.55 : 1, ww = Math.min(w * 1.2, split * 0.95 * iw / (ih * keep)); ctx.drawImage(p.im, 0, 0, iw, ih * keep, x0 + w / 2 - ww / 2, split - ww * ih * keep / iw, ww, ww * ih * keep / iw); } else cover(ctx, p.im, x0, 0, w, split, { x: 0.5, y: 0.2 }); }
-        ctx.fillStyle = lg(ctx, 0, split * 0.55, 0, split, [[0, rgba(deep, 0)], [1, rgba(deep, 0.95)]]); ctx.fillRect(x0, 0, w, split);
-        const last = UP(p.name.split(' ').slice(-1)[0]), first = UP(p.name.split(' ').slice(0, -1).join(' '));
-        const npx = fit(ctx, last, AN, w * 0.84, 120 * u), cx = x0 + w / 2;
-        txt(first, cx, split - npx * 0.98 - 14 * u, BC(30 * u, 700), 'rgba(255,255,255,.9)', 'center', 5 * u);
-        ctx.save(); ctx.font = AN(npx); ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillText(last, cx + 5 * u, split - 22 * u + 5 * u); ctx.fillStyle = '#fff'; ctx.fillText(last, cx, split - 22 * u); ctx.restore();
-        if (p.logo) { ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(i ? W - 70 * u : 70 * u, 70 * u, 46 * u, 0, 7); ctx.fill(); ctx.restore(); logo(ctx, keyLogo(p.logo), i ? W - 70 * u : 70 * u, 70 * u - 28 * u, 56 * u); }
+        const p = P[i], x0 = i * W / 2, w = W / 2; ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, w, split); ctx.clip();
+        ctx.fillStyle = mix(cols[i], '#000', 0.5); ctx.fillRect(x0, 0, w, split);
+        if (p.im) { if (isCutout(p.im)) { graded(ctx, p.im, x0, 0, w, split, mix(cols[i], '#000', 0.2), { y: 0.1, zoom: 1.6 }, 0.6); const [iw, ih] = dims(p.im), keep = ih / iw > 1.7 ? 0.55 : 1, ww = Math.min(w * 1.1, split * 0.92 * iw / (ih * keep)); ctx.drawImage(p.im, 0, 0, iw, ih * keep, x0 + w / 2 - ww / 2, split - ww * ih * keep / iw, ww, ww * ih * keep / iw); } else cover(ctx, p.im, x0, 0, w, split, { x: 0.5, y: 0.2, contrast: 8 }); }
+        ctx.fillStyle = lg(ctx, 0, split * 0.5, 0, split, [[0, 'rgba(10,10,12,0)'], [1, 'rgba(10,10,12,.85)']]); ctx.fillRect(x0, 0, w, split);
+        const first = UP(p.name.split(' ').slice(0, -1).join(' ')), last = UP(p.name.split(' ').slice(-1)[0]);
+        txt(first, x0 + m * 0.8, split - 118 * u, TX(22 * u, 600), 'rgba(255,255,255,.85)', 'left', 6 * u);
+        stack(ctx, [last], x0 + m * 0.8 - 2 * u, split - 26 * u, w - m * 1.6, 112 * u, '#ffffff');
         ctx.restore();
       });
-      ctx.fillStyle = gold; ctx.fillRect(W / 2 - 2.5 * u, 0, 5 * u, split);
-      // the table
-      ctx.fillStyle = '#0d0d0f'; ctx.fillRect(0, split, W, H - split); grain(ctx, W, H, 0.04);
-      ctx.fillStyle = gold; ctx.fillRect(0, split, W, 5 * u);
-      const tag = UP(d.heading || 'Season stats'), tpx = fit(ctx, tag, q => BC(q, 700), W * 0.6, 34 * u); ctx.font = BC(tpx, 700); const tw = ctx.measureText(tag).width + 40 * u;
-      ctx.fillStyle = gold; ctx.fillRect(W / 2 - tw / 2, split + 28 * u, tw, 48 * u); txt(tag, W / 2, split + 28 * u + 36 * u, BC(tpx, 700), '#141414', 'center', 1 * u);
-      const rows = Math.max(sts[0].length, sts[1].length, 1), top = split + 100 * u, rh = Math.min(110 * u, (H - top - 30 * u) / rows);
-      const ca = P[0].school?.c1, cb = P[1].school?.c1, tint = c => c && lum(c) > 0.12 ? mix(c, '#ffffff', 0.55) : '#ffffff';
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(W / 2 - 1.5 * u, H * 0.1, 3 * u, split - H * 0.1);
+      ctx.fillStyle = paper; ctx.fillRect(0, split, W, H - split);
+      [0, 1].forEach(i => { ctx.fillStyle = cols[i]; ctx.fillRect(i * W / 2, split, W / 2, 8 * u); });
+      const tag = UP(d.heading || 'Season stats'); txt(tag, W / 2, split + 62 * u, TX(14 * u, 700), 'rgba(17,17,20,.6)', 'center', 3 * u);
+      const rows = Math.max(sts[0].length, sts[1].length, 1), top = split + 84 * u, rh = Math.min(118 * u, (H - top - m - 36 * u) / rows);
       for (let k = 0; k < rows; k++) {
         const y = top + k * rh, a = sts[0][k], b = sts[1][k], label = UP((a && a.l) || (b && b.l) || '');
-        if (k) { ctx.fillStyle = 'rgba(245,211,58,.25)'; ctx.fillRect(W * 0.06, y, W * 0.88, 1.5 * u); }
-        const vpx = Math.min(92 * u, rh * 0.8);
-        if (a) txt(String(a.v), W * 0.2, y + rh * 0.78, AN(fit(ctx, String(a.v), AN, W * 0.26, vpx)), tint(ca), 'center');
-        if (b) txt(String(b.v), W * 0.8, y + rh * 0.78, AN(fit(ctx, String(b.v), AN, W * 0.26, vpx)), tint(cb), 'center');
-        txt(label, W / 2, y + rh * 0.62, BC(fit(ctx, label, q => BC(q, 700), W * 0.3, 32 * u), 700), gold, 'center', 2 * u);
+        ctx.fillStyle = 'rgba(17,17,20,.22)'; ctx.fillRect(m, y, W - m * 2, 1.4 * u);
+        const na = a ? num(a.v) : NaN, nb = b ? num(b.v) : NaN, aWin = na > nb, bWin = nb > na, vpx = Math.min(104 * u, rh * 0.86);
+        if (a) txt(String(a.v), m - 3 * u, y + rh * 0.84, DS(fit(ctx, String(a.v), DS, W * 0.32, vpx)), aWin || !(bWin) ? cols[0] : 'rgba(17,17,20,.35)', 'left');
+        if (b) txt(String(b.v), W - m + 3 * u, y + rh * 0.84, DS(fit(ctx, String(b.v), DS, W * 0.32, vpx)), bWin || !(aWin) ? cols[1] : 'rgba(17,17,20,.35)', 'right');
+        txt(label, W / 2, y + rh * 0.6, TX(fit(ctx, label, q => TX(q, 700), W * 0.3, 15 * u), 700), inkC, 'center', 2.6 * u);
       }
+      grain(ctx, W, H, 0.06);
+      frame(ctx, W, H, { dark: true, tag: d.headline || 'Tale of the tape', accent });
     }
 
-    else if (lay === 'lineup') { // height lineup: dark stage, headline below, names under the feet
-      ctx.fillStyle = '#0c0c0e'; ctx.fillRect(0, 0, W, H);
-      const hts = P.map(p => p.ht).filter(Boolean), max = hts.length ? Math.max(...hts) : 76;
-      const n = P.length, colW = W * 0.9 / n, x0 = W * 0.04, floor = H * 0.74, ceil = H * 0.06;
-      const topIn = Math.ceil((max + 3) / 6) * 6, pxIn = (floor - ceil) / topIn, yOf = inch => floor - inch * pxIn;
-      for (let inch = 6; inch <= topIn; inch += 6) { const y = yOf(inch); ctx.fillStyle = 'rgba(255,255,255,.09)'; ctx.fillRect(0, y - 1 * u, W * 0.9, 2 * u); txt(ft(inch).replace('"', '”'), W * 0.985, y + 6 * u, BC(17 * u, 600), 'rgba(255,255,255,.45)', 'right'); }
-      P.forEach((p, i) => { const cx = x0 + colW * i + colW / 2, c = p.school?.c1 || brand; ctx.save(); ctx.fillStyle = rg0c(ctx, cx, floor - (floor - yOf(p.ht || max)) * 0.45, colW * 0.7, rgba(lum(c) < 0.12 ? mix(c, '#fff', 0.3) : c, 0.45), rgba(c, 0)); ctx.fillRect(cx - colW, ceil, colW * 2, floor - ceil); ctx.restore(); });
-      ctx.fillStyle = '#1b1b1f'; ctx.fillRect(0, floor, W, 4 * u);
-      P.forEach((p, i) => { const cx = x0 + colW * i + colW / 2; standing(ctx, p, cx, floor, floor - yOf(p.ht || max), colW * 1.05); });
-      P.forEach((p, i) => {
-        const cx = x0 + colW * i + colW / 2;
-        txt(UP(p.name), cx, floor + 44 * u, BC(fit(ctx, UP(p.name), q => BC(q, 700), colW * 0.92, 28 * u), 700), '#ffffff', 'center', 0.5 * u);
-        txt(p.htText ? p.htText.replace(/(\d)'(\d+)$/, "$1'$2\"") : (p.ht ? ft(p.ht) : ''), cx, floor + 84 * u, BC(36 * u, 800, true), brand, 'center');
-        if (p.logo) logo(ctx, keyLogo(p.logo), cx, floor + 100 * u, 32 * u);
-      });
+    else if (lay === 'lineup') { // height lineup on paper: headline stacked top left, hairline ruler, names under the feet
+      ctx.fillStyle = paper; ctx.fillRect(0, 0, W, H);
       const head = UP(d.headline || 'Legacy clients by height'), words = head.split(' '), lastWord = words.length > 1 ? words.pop() : head, firstLine = words.join(' ');
-      const tx = W * 0.06, tw = W * 0.88;
-      if (firstLine) txt(firstLine, tx, H * 0.905, AN(fit(ctx, firstLine, AN, tw * 0.7, 64 * u)), '#ffffff', 'left', 0.5 * u);
-      { const f2 = 120 * u; ctx.save(); ctx.font = AB(f2); const w2 = ctx.measureText(lastWord).width; ctx.translate(tx, H * 0.975); ctx.scale(tw / w2, 0.62); txt(lastWord, 0, 0, AB(f2), brand, 'left'); ctx.restore(); }
-      txt('LEGACY SPORTS ADVISORS', W * 0.94, H * 0.905, IT(14 * u, 800), 'rgba(255,255,255,.7)', 'right', 2 * u);
-    }
-
-    else if (lay === 'sundays') { // built for Sundays: headline left, dashed marks, player cards at the bottom
-      ctx.fillStyle = '#f4f4f6'; ctx.fillRect(0, 0, W, H);
-      const head = d.headline || 'Built for Sundays', words = head.split(' '), a = UP(words[0]), b = UP(words.slice(1).join(' '));
-      txt(a, W * 0.06, H * 0.085, IT(fit(ctx, a, q => IT(q, 800, true), W * 0.6, 110 * u), 800, true), brand, 'left', -2 * u);
-      txt(b, W * 0.06, H * 0.155, IT(fit(ctx, b, q => IT(q, 800, true), W * 0.88, 92 * u), 800, true), '#0d0d0f', 'left', -2 * u);
-      const hts = P.map(p => p.ht).filter(Boolean), max = hts.length ? Math.max(...hts) : 73, min = hts.length ? Math.min(...hts) : 70;
-      const n = P.length, colW = W * 0.86 / n, x0 = W * 0.07, floor = H * 0.8;
-      const range = Math.max(3, max - min), step = range > 5 ? Math.ceil(range / 5) : 1, yTop = H * 0.24, pxIn = Math.min(34 * u, (H * 0.13) / range), yOf = inch => yTop + (max - inch) * pxIn;
-      ctx.save(); ctx.setLineDash([12 * u, 9 * u]); ctx.strokeStyle = 'rgba(13,13,15,.55)'; ctx.lineWidth = 2 * u;
-      for (let inch = max; inch >= max - range; inch -= step) { const y = yOf(inch); ctx.beginPath(); ctx.moveTo(W * 0.16, y); ctx.lineTo(W * 0.97, y); ctx.stroke(); txt(ft(inch).replace('"', '”').replace("'", '’'), W * 0.03, y + 12 * u, IT(36 * u, 500, true), '#0d0d0f', 'left'); }
-      ctx.restore();
-      ctx.save(); const sh = ctx.createRadialGradient(W / 2, floor, 10, W / 2, floor, W * 0.5); sh.addColorStop(0, 'rgba(0,0,0,.2)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sh; ctx.setTransform(1, 0, 0, 0.1, 0, floor * 0.9); ctx.fillRect(0, floor - W, W, W * 2); ctx.restore();
-      P.forEach((p, i) => { const cx = x0 + colW * i + colW / 2; standing(ctx, p, cx, floor, floor - yOf(p.ht || max), colW * 1.0); });
+      const hb = stack(ctx, [firstLine, lastWord].filter(Boolean), m - 3 * u, H * 0.17, W - m * 2, 150 * u, inkC, { lead: 0.84 });
+      const hts = P.map(p => p.ht).filter(Boolean), max = hts.length ? Math.max(...hts) : 76;
+      const n = P.length, colW = (W - m * 2) / n, floor = H * 0.84, ceil = Math.max(H * 0.3, hb.bottom + 50 * u);
+      const topIn = max + 2, pxIn = (floor - ceil) / topIn, yOf = inch => floor - inch * pxIn;
+      for (let inch = 12; inch <= topIn; inch += 6) { const y = yOf(inch); ctx.fillStyle = 'rgba(17,17,20,.16)'; ctx.fillRect(m, y, W - m * 2 - 70 * u, 1.2 * u); txt(ft(inch).replace('"', '”'), W - m, y + 5 * u, TX(13 * u, 600), 'rgba(17,17,20,.5)', 'right', 1 * u); }
+      ctx.fillStyle = inkC; ctx.fillRect(m, floor, W - m * 2, 2 * u);
+      P.forEach((p, i) => { const cx = m + colW * i + colW / 2; floorShadow(ctx, cx, floor, colW * 0.8, u); standing(ctx, p, cx, floor, floor - yOf(p.ht || max), colW * 1.0); });
       P.forEach((p, i) => {
-        const cx = x0 + colW * i + colW / 2, hi = i === 0 && d.client !== false, cw = colW * 0.92, cy = H * 0.835, ch = H * 0.14;
-        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.12)'; ctx.shadowBlur = 20 * u; ctx.fillStyle = hi ? brand : '#ffffff'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(cx - cw / 2, cy, cw, ch, 18 * u); else ctx.rect(cx - cw / 2, cy, cw, ch); ctx.fill(); ctx.restore();
-        const fg = hi ? '#ffffff' : '#141416', sub = hi ? 'rgba(255,255,255,.85)' : '#5a5a60';
-        const tag = UP(p.tag || p.school?.name || p.team || ''); if (tag) txt(tag, cx, cy + 34 * u, BC(fit(ctx, tag, q => BC(q, 700), cw * 0.86, 24 * u), 700), sub, 'center', 1.5 * u);
-        txt(UP(p.name), cx, cy + 80 * u, BC(fit(ctx, UP(p.name), q => BC(q, 700), cw * 0.9, 50 * u), 700), fg, 'center');
-        txt([p.htText ? p.htText.replace(/(\d)'(\d+)$/, "$1'$2\"") : (p.ht ? ft(p.ht) : ''), p.wt ? p.wt + ' lbs' : ''].filter(Boolean).join('  |  '), cx, cy + 122 * u, BC(36 * u, 700), fg, 'center');
+        const x = m + colW * i + 8 * u;
+        txt(hText(p), x, floor + 62 * u, DS(54 * u), teamCol(p, accent), 'left');
+        txt(UP(p.name), x, floor + 90 * u, TX(fit(ctx, UP(p.name), q => TX(q, 700), colW - 20 * u, 14 * u), 700), inkC, 'left', 1.8 * u);
+        txt(UP(p.school?.name || p.team || ''), x, floor + 110 * u, TX(11.5 * u, 600), 'rgba(17,17,20,.55)', 'left', 1.8 * u);
       });
+      grain(ctx, W, H, 0.06);
+      frame(ctx, W, H, { tag: d.heading || 'By the numbers', accent });
     }
 
-    else { // pro comparison: slanted split, logo coins on the seam, measurables card
-      const [a, b] = P, ca = a.school?.c1 || '#4d2a84', cb = b.school?.c1 || '#a71930';
-      const sx = t0 => W * (0.58 - 0.16 * t0); // seam x at height fraction t0
-      const half = (left, im, c) => { ctx.save(); ctx.beginPath(); if (left) { ctx.moveTo(0, 0); ctx.lineTo(sx(0), 0); ctx.lineTo(sx(1), H); ctx.lineTo(0, H); } else { ctx.moveTo(sx(0), 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(sx(1), H); } ctx.closePath(); ctx.clip();
-        ctx.fillStyle = mix(c, '#000', 0.4); ctx.fillRect(0, 0, W, H);
-        const bx = left ? 0 : W * 0.42, bw = W * 0.58;
-        if (im) { if (isCutout(im)) { const [iw, ih] = dims(im), keep = ih / iw > 1.7 ? 0.55 : 1, hh = H * 0.7, ww = hh * iw / (ih * keep); ctx.drawImage(im, 0, 0, iw, ih * keep, bx + bw / 2 - ww / 2, H * 0.62 - hh, ww, hh); } else cover(ctx, im, bx, 0, bw, H * 0.72, { x: 0.5, y: 0.2 }); }
-        ctx.fillStyle = lg(ctx, 0, H * 0.35, 0, H * 0.72, [[0, rgba(mix(c, '#000', 0.4), 0)], [1, mix(c, '#000', 0.45)]]); ctx.fillRect(0, 0, W, H); ctx.restore(); };
+    else if (lay === 'sundays') { // built for Sundays: client next to pros, marked inches, details under the feet
+      ctx.fillStyle = paper; ctx.fillRect(0, 0, W, H);
+      const head = d.headline || 'Built for Sundays', words = head.split(' '), a = UP(words[0]), b = UP(words.slice(1).join(' '));
+      const hs = Math.min(fit(ctx, a, DS, W - m * 2, 170 * u), fit(ctx, b, DS, W - m * 2, 170 * u));
+      txt(a, m - 3 * u, H * 0.1 + hs * 0.8, DS(hs), accent, 'left'); txt(b, m - 3 * u, H * 0.1 + hs * 1.6, DS(hs), inkC, 'left');
+      const hts = P.map(p => p.ht).filter(Boolean), max = hts.length ? Math.max(...hts) : 73, min = hts.length ? Math.min(...hts) : 70;
+      const n = P.length, colW = (W - m * 2) / n, floor = H * 0.8;
+      const range = Math.max(3, max - min), step = range > 5 ? Math.ceil(range / 5) : 1, yTop = H * 0.1 + hs * 1.6 + 70 * u, pxIn = Math.min(30 * u, (H * 0.14) / range), yOf = inch => yTop + (max - inch) * pxIn;
+      for (let inch = max; inch >= max - range; inch -= step) { const y = yOf(inch); ctx.fillStyle = 'rgba(17,17,20,.5)'; ctx.fillRect(m + 80 * u, y, W - m * 2 - 80 * u, 1.4 * u); txt(ft(inch).replace('"', '”').replace("'", '’'), m, y + 9 * u, DS(30 * u, 800), inkC, 'left'); }
+      P.forEach((p, i) => { const cx = m + colW * i + colW / 2; floorShadow(ctx, cx, floor, colW * 0.8, u); standing(ctx, p, cx, floor, floor - yOf(p.ht || max), colW * 1.0); });
+      ctx.fillStyle = inkC; ctx.fillRect(m, floor, W - m * 2, 2 * u);
+      P.forEach((p, i) => {
+        const x = m + colW * i + 8 * u, hi = i === 0 && d.client !== false, c = hi ? accent : inkC;
+        if (hi) { ctx.fillStyle = accent; ctx.fillRect(x, floor + 22 * u, 40 * u, 6 * u); }
+        txt(UP(p.tag || p.school?.name || p.team || ''), x, floor + 56 * u, TX(12.5 * u, 700), hi ? accent : 'rgba(17,17,20,.55)', 'left', 2 * u);
+        stack(ctx, [UP(p.name)], x - 2 * u, floor + 116 * u, colW - 24 * u, 56 * u, c);
+        txt([hText(p), p.wt ? p.wt + ' LBS' : ''].filter(Boolean).join('   ·   '), x, floor + 150 * u, TX(16 * u, 600), inkC, 'left', 1.6 * u);
+      });
+      grain(ctx, W, H, 0.06);
+      frame(ctx, W, H, { tag: d.heading || 'Pro comparison', accent });
+    }
+
+    else { // pro comparison: two graded panels on a slanted seam, measurables in a black band
+      const [a, b] = P, ca = teamCol(a, '#4d2a84'), cb = teamCol(b, '#a71930'), y0 = H * 0.66;
+      const sx = t0 => W * (0.56 - 0.12 * t0);
+      const half = (left, im, c) => { ctx.save(); ctx.beginPath(); if (left) { ctx.moveTo(0, 0); ctx.lineTo(sx(0), 0); ctx.lineTo(sx(1), y0); ctx.lineTo(0, y0); } else { ctx.moveTo(sx(0), 0); ctx.lineTo(W, 0); ctx.lineTo(W, y0); ctx.lineTo(sx(1), y0); } ctx.closePath(); ctx.clip();
+        ctx.fillStyle = mix(c, '#000', 0.5); ctx.fillRect(0, 0, W, y0); const bx = left ? 0 : W * 0.44, bw = W * 0.56;
+        if (im) { if (isCutout(im)) { const [iw, ih] = dims(im), keep = ih / iw > 1.7 ? 0.5 : 1, hh = y0 * 0.95, ww = hh * iw / (ih * keep); ctx.drawImage(im, 0, 0, iw, ih * keep, bx + bw / 2 - ww / 2, y0 - hh, ww, hh); } else cover(ctx, im, bx, 0, bw, y0, { x: 0.5, y: 0.2, contrast: 8 }); }
+        ctx.fillStyle = lg(ctx, 0, y0 * 0.6, 0, y0, [[0, 'rgba(10,10,12,0)'], [1, 'rgba(10,10,12,.7)']]); ctx.fillRect(0, 0, W, y0); ctx.restore(); };
       half(true, a.im, ca); half(false, b.im, cb);
-      // the seam
-      ctx.save(); ctx.lineWidth = 34 * u; ctx.strokeStyle = '#0d0d0f'; ctx.beginPath(); ctx.moveTo(sx(0), -10); ctx.lineTo(sx(1), H + 10); ctx.stroke(); ctx.lineWidth = 12 * u; ctx.strokeStyle = mix(ca, '#fff', 0.1); ctx.beginPath(); ctx.moveTo(sx(0) - 7 * u, -10); ctx.lineTo(sx(1) - 7 * u, H + 10); ctx.stroke(); ctx.strokeStyle = mix(cb, '#fff', 0.1); ctx.beginPath(); ctx.moveTo(sx(0) + 7 * u, -10); ctx.lineTo(sx(1) + 7 * u, H + 10); ctx.stroke(); ctx.restore();
-      // logo coins on the seam
-      const coin = (y, c, lgim, label) => { const x = sx(y / H); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 20 * u; ctx.fillStyle = lg(ctx, x, y - 62 * u, x, y + 62 * u, [[0, mix(c, '#fff', 0.15)], [1, mix(c, '#000', 0.35)]]); ctx.beginPath(); ctx.arc(x, y, 62 * u, 0, 7); ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = 5 * u; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore(); if (lgim) { ctx.save(); ctx.filter = 'brightness(0) invert(1)'; logo(ctx, keyLogo(lgim), x, y - 34 * u, 68 * u); ctx.restore(); } else txt(UP(label).slice(0, 4), x, y + 12 * u, AN(36 * u), '#fff', 'center'); };
-      coin(H * 0.2, ca, a.logo, a.school?.name || a.team); coin(H * 0.38, cb, b.logo, b.school?.name || b.team);
-      // the card
-      const cx = W / 2, cw = W * 0.78, cy = H * 0.64, ch = H * 0.32;
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 30 * u; ctx.fillStyle = '#f1f1ef'; ctx.fillRect(cx - cw / 2, cy, cw, ch); ctx.restore();
-      ctx.fillStyle = mix(ca, '#000', 0.1); ctx.fillRect(cx - cw / 2, cy, cw / 2, 8 * u); ctx.fillStyle = mix(cb, '#000', 0.1); ctx.fillRect(cx, cy, cw / 2, 8 * u);
-      const title = UP(d.headline || 'Legacy comparisons'); txt(title, cx, cy + 62 * u, BC(fit(ctx, title, q => BC(q, 800), cw * 0.8, 46 * u), 800), '#141416', 'center', 1 * u);
-      txt(UP(a.name), cx - cw * 0.25, cy + 110 * u, BC(fit(ctx, UP(a.name), q => BC(q, 700), cw * 0.44, 30 * u), 700), mix(ca, '#000', 0.2), 'center', 2 * u);
-      txt(UP(b.name), cx + cw * 0.25, cy + 110 * u, BC(fit(ctx, UP(b.name), q => BC(q, 700), cw * 0.44, 30 * u), 700), mix(cb, '#000', 0.2), 'center', 2 * u);
-      txt('VS', cx, cy + 110 * u, AN(30 * u), '#9a9a9e', 'center');
-      const rows = [['HT', a.htText || (a.ht ? ft(a.ht) : ''), b.htText || (b.ht ? ft(b.ht) : '')], ['WT', a.wt, b.wt], ['', a.tag, b.tag]].filter(r => r[1] || r[2]);
-      rows.forEach((r, i) => { const yy = cy + 170 * u + i * 52 * u; ctx.fillStyle = 'rgba(0,0,0,.1)'; ctx.fillRect(cx - cw * 0.42, yy - 38 * u, cw * 0.84, 1.5 * u); txt(r[1] || '-', cx - cw * 0.25, yy, BC(40 * u, 700), '#141416', 'center'); txt(r[2] || '-', cx + cw * 0.25, yy, BC(40 * u, 700), '#141416', 'center'); if (r[0]) txt(r[0], cx, yy, BC(24 * u, 700), '#8a8a90', 'center', 2 * u); });
-      ctx.textAlign = 'left';
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(sx(0), H * 0.1); ctx.lineTo(sx(1), y0); ctx.stroke();
+      [[a, m, 'left'], [b, W - m, 'right']].forEach(([p, x, al]) => { if (p.logo) { ctx.save(); ctx.filter = 'brightness(0) invert(1)'; const lgim = keyLogo(p.logo), [iw, ih] = dims(lgim), sc = Math.min(70 * u / iw, 60 * u / ih); ctx.drawImage(lgim, al === 'left' ? x : x - iw * sc, H * 0.115, iw * sc, ih * sc); ctx.restore(); } });
+      // band
+      ctx.fillStyle = '#0d0d0f'; ctx.fillRect(0, y0, W, H - y0); ctx.fillStyle = ca; ctx.fillRect(0, y0, W / 2, 6 * u); ctx.fillStyle = cb; ctx.fillRect(W / 2, y0, W / 2, 6 * u);
+      const title = UP(d.headline || 'Legacy comparisons'); txt(title, W / 2, y0 + 50 * u, TX(13 * u, 700), 'rgba(255,255,255,.6)', 'center', 3 * u);
+      stack(ctx, [UP(a.name.split(' ').slice(-1)[0])], m - 2 * u, y0 + 140 * u, W * 0.4, 96 * u, '#ffffff');
+      stack(ctx, [UP(b.name.split(' ').slice(-1)[0])], W - m + 2 * u, y0 + 140 * u, W * 0.4, 96 * u, '#ffffff', { align: 'right' });
+      txt('VS', W / 2, y0 + 128 * u, DS(44 * u), 'rgba(255,255,255,.4)', 'center');
+      const rows = [['HEIGHT', hText(a), hText(b)], ['WEIGHT', a.wt ? a.wt + ' lbs' : '', b.wt ? b.wt + ' lbs' : ''], ['STRENGTH', a.tag, b.tag]].filter(r => r[1] || r[2]);
+      rows.forEach((r, i) => { const yy = y0 + 196 * u + i * 52 * u; ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fillRect(m, yy - 34 * u, W - m * 2, 1.2 * u); txt(UP(r[1] || '-'), m, yy, DS(36 * u, 800), '#ffffff', 'left'); txt(UP(r[2] || '-'), W - m, yy, DS(36 * u, 800), '#ffffff', 'right'); txt(r[0], W / 2, yy - 4 * u, TX(12 * u, 700), 'rgba(255,255,255,.55)', 'center', 2.6 * u); });
+      grain(ctx, W, H, 0.06);
+      frame(ctx, W, H, { dark: true, tag: d.heading || 'Pro comparison', accent });
     }
     ctx.restore(); setSpacing(ctx, 0);
   }
