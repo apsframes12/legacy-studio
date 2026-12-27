@@ -8,6 +8,7 @@ import { blankDesign, designManual } from './design.js?v=3';
 import { blankVideo, FILTERS, CAPTION_STYLES } from './timeline.js';
 import { videoManual } from './video.js';
 import { aiView, aiStatus } from './aichat.js';
+import { cutroomJob, sendToCutroom } from './cutroom.js';
 import { readRequest, RECIPES } from './director.js';
 import { slideCanvas, toBlob } from './render.js';
 import * as A from './assets.js';
@@ -240,7 +241,7 @@ async function openEditor(id) {
     <a class="btn ghost sm" href="#projects">←</a>
     <input class="title" data-title value="${esc(P.title)}">
     <span class="tag">${KIND_LABEL[P.kind]}</span>
-    <div class="modes"><button data-mode="ai">${ICON.spark} AI</button><button data-mode="manual">${ICON.sliders} ${vid ? 'Timeline' : 'Manual'}</button></div>
+    <div class="modes"><button data-mode="ai">${ICON.spark} AI</button><button data-mode="manual">${ICON.sliders} ${vid ? 'Timeline' : 'Manual'}</button></div>${vid ? '<button class="btn sm" data-cutroom title="Cutroom makes Legacy videos now">Open in Cutroom</button>' : ''}
     <span class="grow"></span>
     <select data-pathlete style="width:auto;height:32px;padding:4px 8px"><option value="">No athlete</option>${state.athletes.map(a => `<option value="${a.id}" ${P.athlete_id === a.id ? 'selected' : ''}>${esc(athleteName(a))}</option>`).join('')}</select>
     <span class="mono" data-saved>Saved</span>
@@ -275,6 +276,13 @@ async function openEditor(id) {
   E.flush = async () => { if ($('[data-saved]')?.textContent !== 'Saved') { clearTimeout(dirtyT); lastThumb = 0; await save(); } };
   $('[data-title]').oninput = e => { P.title = e.target.value || 'Untitled'; E.dirty(); };
   $('[data-pathlete]').onchange = e => { P.athlete_id = e.target.value || null; E.dirty(); };
+  const cbtn = $('[data-cutroom]');
+  if (cbtn) cbtn.onclick = () => { // straight from the click, so the new tab isn't blocked
+    const ath = state.athletes.find(a => a.id === P.athlete_id);
+    const { job, missing } = cutroomJob({ project: P, plan: P.data.lastPlan || {}, athlete: ath, athleteName: ath ? athleteName(ath) : '' });
+    if (!job.clips.length) { toast('Add your clips first, then open it in Cutroom.'); return; }
+    sendToCutroom(job).then(() => toast(missing ? `Opened in Cutroom. ${missing} clip${missing > 1 ? 's' : ''} on another device stayed behind.` : 'Opened in Cutroom')).catch(e => toast(e.message || 'Cutroom didn\'t open. Allow pop-ups for this site and try again.', 5000));
+  };
   addEventListener('beforeunload', e => { if ($('[data-saved]')?.textContent === 'Saving…') { e.preventDefault(); e.returnValue = ''; } });
   async function mount() {
     view?.destroy(); host.innerHTML = '';

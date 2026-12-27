@@ -90,6 +90,7 @@ export async function url(id, manifest) {
   const b = await blob(id, manifest); if (!b) return null;
   const u = URL.createObjectURL(b); urls.set(id, u); return u;
 }
+export function cached(id) { return blobs.get(id) || null; }
 export function missing(manifest) { return Object.values(manifest || {}).filter(r => !blobs.has(r.id)); }
 export async function preload(manifest) {
   const out = [];

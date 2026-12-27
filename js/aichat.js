@@ -12,6 +12,7 @@ const noRotation = d => Object.fromEntries(Object.entries(d || {}).filter(([k, v
 import { analyzeAsset, describe } from './analyze.js';
 import { readRequest, readEdit, buildVideo, applyOps, graphicData, RECIPES } from './director.js';
 import { matchStyle, styleList, STYLE_KEYWORDS } from './styles.js';
+import { cutroomJob, sendToCutroom, cutroomStyle, loadHandoff } from './cutroom.js';
 const STYLE_NAME = Object.fromEntries(STYLE_KEYWORDS.map(k => [k.id, k.label.split(' (')[0]]));
 import { Player } from './video.js';
 import { totalDur, layout, FILTERS, TRANSITIONS, CAPTION_STYLES } from './timeline.js';
@@ -73,7 +74,7 @@ export function aiView(el, E) {
   /* ---------- chat rendering ---------- */
   const msgs = $('[data-msgs]', el);
   function renderMsgs() {
-    msgs.innerHTML = (D.chat.length ? '' : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub"><p><b>What should we make?</b></p><p style="color:var(--mute)">${vid ? 'Add your clips (and a song if you want it cut to the beat), then tell me the kind of edit. I watch the footage for the best moments, cut it, add the look, text, transitions and captions. You can fix anything after in Timeline mode.' : 'Tell me the post: who it\'s for, what happened, and the vibe. I pick the template, fill it in from Legacy ARM and style it. Switch to Manual mode to fine-tune.'}</p><p style="color:var(--mute)">Name a style to get it, like ${vid ? '"cinematic style", "audio mic\'d up style" or "captions throughout style"' : '"portal letter style", "stat graphic style" or "height lineup style"'}.</p><div class="acts"><button class="btn sm" data-act="styles">See all style keywords</button></div></div></div>`) +
+    msgs.innerHTML = (D.chat.length ? '' : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub"><p><b>What should we make?</b></p><p style="color:var(--mute)">${vid ? 'Add your clips (and a song if you want it cut to the beat), then tell me the kind of edit. Cutroom builds the video in a new tab with the style you pick.' : 'Tell me the post: who it\'s for, what happened, and the vibe. I pick the template, fill it in from Legacy ARM and style it. Switch to Manual mode to fine-tune.'}</p><p style="color:var(--mute)">Name a style to get it, like ${vid ? '"cinematic style", "audio mic\'d up style" or "captions throughout style"' : '"portal letter style", "stat graphic style" or "height lineup style"'}.</p><div class="acts"><button class="btn sm" data-act="styles">See all style keywords</button></div></div></div>`) +
       D.chat.map(m => m.role === 'user' ? `<div class="msg me">${esc(m.text)}</div>` : `<div class="msg ai"><span class="aimark">${ICON.spark}</span><div class="bub">${m.text.split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}${m.steps?.length ? `<div class="steps">${m.steps.map(s => `<span>✓ ${esc(s)}</span>`).join('')}</div>` : ''}${m.acts ? `<div class="acts">${m.acts.map(a => `<button class="btn xs" data-act="${a[0]}">${esc(a[1])}</button>`).join('')}</div>` : ''}</div></div>`).join('');
     msgs.scrollTop = msgs.scrollHeight;
     $$('[data-act]', msgs).forEach(b => b.onclick = () => act(b.dataset.act));
@@ -87,6 +88,14 @@ export function aiView(el, E) {
     else if (a === 'captions') runCaptions();
     else if (a === 'keyhelp') keyHelp();
     else if (a === 'styles') showStyles();
+    else if (a === 'cutroom') toCutroom();
+  }
+  // send this project's clips and the planned style to Cutroom (must run straight from the click)
+  function toCutroom() {
+    const plan = D.lastPlan || {}, ath = state.athletes.find(x => x.id === P.athlete_id);
+    const { job, missing } = cutroomJob({ project: P, plan, athlete: ath, athleteName: ath ? athleteName(ath) : '' });
+    if (!job.clips.length) { say('Add your clips first, then press Open in Cutroom again.', [], [['attach', 'Add clips']]); return; }
+    sendToCutroom(job).then(() => toast(missing ? `Opened in Cutroom. ${missing} clip${missing > 1 ? 's' : ''} weren\'t loaded on this device, so ${missing > 1 ? 'they' : 'it'} stayed behind.` : 'Opened in Cutroom')).catch(e => say(e.message || 'Cutroom didn\'t open. Allow pop-ups for this site and try again.', [], [['cutroom', 'Try again']]));
   }
   function showStyles() {
     const mine = styleList(vid ? 'video' : 'graphic'), other = styleList(vid ? 'graphic' : 'video');
@@ -226,27 +235,16 @@ export function aiView(el, E) {
       const v = plan.video || plan;
       const hasFootage = Object.values(D.assets).some(r => r.kind === 'video' || r.kind === 'image');
       if (!hasFootage) { say(reply || 'Add your clips first, from this device or the Legacy ARM vault (and a song if you want it cut to the beat), then send that again. I\'ll watch them for the best moments.', [], [['attach', 'Add clips']]); D.pending = text; return; }
-      const b = buildVideo(P, { ...v, size: plan.size || v.size, style: plan.style || v.style, athleteId: plan.athleteId }, D.assets);
-      D.lastPlan = { ...v, size: D.size }; D.aiTouched = true;
-      const R = RECIPES[v.recipe] || RECIPES.highlight;
-      const vids = D.main.filter(c => c.type === 'video'), cards = D.main.filter(c => c.type === 'card');
-      const music = D.audio[0] ? D.assets[D.audio[0].asset] : null;
-      steps.push(`${R.label}: ${b.total.toFixed(1)}s long, ${D.size === '9x16' ? 'vertical' : D.size === '16x9' ? 'horizontal' : D.size}`);
-      if (b.gamehl) steps.push(`Highlight tape style: ${b.gamehl}`);
-      if (b.textpost) steps.push(`On-screen text style: ${b.textpost}`);
-      if (b.micd) steps.push(`Mic'd up style: ${b.micd}`);
-      if (b.tape) steps.push(`Workout tape style: ${b.tape} (the next tape gets a different one)`);
-      steps.push(`${vids.length} shots from ${b.clips} clip${b.clips === 1 ? '' : 's'}${music?.an?.bpm ? `, cut to ${music.name} at ${music.an.bpm} BPM` : ''}`);
-      const tset = [...new Set(D.main.slice(1).map(c => c.trans?.type).filter(t => t && t !== 'cut'))]; if (tset.length) steps.push('Transitions: ' + tset.map(t => TRANSITIONS[t].toLowerCase()).join(', '));
-      const look = vids[0]?.fx?.filter; if (look && look !== 'none') steps.push('Look: ' + FILTERS[look].label.toLowerCase());
-      const slow = vids.filter(c => c.speed < 1).length; if (slow) steps.push(`Slow motion on ${slow} big moment${slow > 1 ? 's' : ''}`);
-      if (cards.length) steps.push('Cards: ' + cards.map(c => TPL[c.card.template]?.name).join(', '));
-      if (D.text.length) steps.push(`${D.text.length} text callout${D.text.length > 1 ? 's' : ''}`);
-      if (!b.music) steps.push('No song added, so cuts follow the action instead of a beat');
-      if (b.needsCaptions) { steps.push('Writing captions'); renderMsgs(); await runCaptions(true).then(n => { steps[steps.length - 1] = n ? `Captions: ${n} words, ${CAPTION_STYLES[D.captions.style].toLowerCase()} style` : 'No clear talking found for captions'; }).catch(() => { steps[steps.length - 1] = 'Captions need the speech model, which didn\'t load. Use "Type the words" in Manual mode.'; }); }
-      if (v.styleKeyword) steps.unshift('Style you asked for: ' + (STYLE_NAME[v.styleKeyword] || v.styleKeyword));
-      if (!reply) reply = res.local ? `Here's your ${R.noun}. Press play. Tell me what to change, like "faster", "black and white" or "add text "Day 1"", or fix it by hand in Timeline mode.` : 'Done. Press play and tell me what to change.';
-      player.seek(0); setTimeout(() => player.play(), 300);
+      // Cutroom makes the video now: keep the plan here and hand the clips over on the next click
+      D.lastPlan = { ...v, size: plan.size || v.size || D.size, styleKeyword: v.styleKeyword }; D.aiTouched = true;
+      await A.preload(D.assets); loadHandoff();
+      const { job, missing } = cutroomJob({ project: P, plan: D.lastPlan, athlete: state.athletes.find(a => a.id === (plan.athleteId || P.athlete_id)), athleteName: '' });
+      if (v.styleKeyword) steps.push('Style you asked for: ' + (STYLE_NAME[v.styleKeyword] || v.styleKeyword));
+      steps.push(`Cutroom style: ${cutroomStyle(D.lastPlan)}`);
+      steps.push(`${job.clips.length} clip${job.clips.length === 1 ? '' : 's'}${job.music ? ' and your song' : ', no song'}${job.captions ? ', with captions' : ''}${job.length ? `, about ${job.length}s` : ''}`);
+      if (missing) steps.push(`${missing} clip${missing > 1 ? 's are' : ' is'} on another device and won't go along`);
+      say(reply || 'Videos are made in Cutroom now. Your clips and the style are ready to go. Press Open in Cutroom and it builds the edit in a new tab.', steps, [['cutroom', 'Open in Cutroom']]); suggs();
+      E.dirty(); return;
     } else if (plan && !vid) {
       const ath = state.athletes.find(a => a.id === (plan.athleteId || P.athlete_id));
       if (plan.size && plan.size !== D.size) D.size = plan.size;
